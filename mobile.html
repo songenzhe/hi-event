@@ -118,6 +118,7 @@ input{font:inherit}
   <div id="joinLogo">嗨现场</div>
   <div id="joinSub">输入昵称 · 一键加入现场互动</div>
   <input id="nameInput" maxlength="8" placeholder="你的昵称（最多8个字）">
+  <input id="codeInput" maxlength="6" placeholder="现场口令（问主持人）" style="margin-top:12px">
   <button id="joinBtn">加入现场</button>
   <div id="joinTip">加入后即可参与：弹幕祝福 / 手速竞速 / 金币雨 / 现场投票</div>
 </div>
@@ -234,6 +235,8 @@ function send(o){ if (ch && ch.state === 'joined') ch.send({ type: 'broadcast', 
 
 /* ================= 消息处理 ================= */
 function handle(m){
+  // 口令门禁：口令不符一律忽略（口令输错的手机将看不到任何玩法消息，重进输对即可）
+  if (!me || m.code !== me.code) return;
   switch(m.t){
     case 'mode':
       mode = m.mode;
@@ -328,12 +331,15 @@ $('#nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') doJoin
 function doJoin(){
   const name = $('#nameInput').value.trim();
   if (!name){ toast('先给自己起个响亮的昵称吧', true); return; }
+  const code = $('#codeInput').value.trim().replace(/[<>&"']/g, '').slice(0, 6);
+  if (!code){ toast('请输入主持人说的现场口令', true); return; }
   const saved = localStorage.getItem('hi.me');
   const id = saved ? (JSON.parse(saved).id || null) : null;
   me = {
     id: id || ('p' + Date.now().toString(36) + Math.floor(Math.random() * 999)),
     name: name.replace(/[<>&"']/g, '').slice(0, 8) || '玩家',
-    color: COLORS[Math.floor(Math.random() * COLORS.length)]
+    color: COLORS[Math.floor(Math.random() * COLORS.length)],
+    code
   };
   localStorage.setItem('hi.me', JSON.stringify(me));
   enterApp();
@@ -392,7 +398,7 @@ function sendDm(){
   if (dmCd){ toast('发太快啦，稍等一下', true); return; }
   const text = $('#dmText').value.trim();
   if (!text){ toast('写点什么再发吧', true); return; }
-  send({ t:'dm', name: me.name, color: me.color, text });
+  send({ t:'dm', name: me.name, color: me.color, text, code: me.code });
   const list = $('#dmList');
   const div = document.createElement('div');
   div.className = 'dm-item';
@@ -432,7 +438,7 @@ function renderRace(){
       tapCount = 0; shakeCount = 0;
       if (n > 0 && raceRunning){
         raceScore += n;
-        send({ t:'race', n, id: me.id, name: me.name, color: me.color });
+        send({ t:'race', n, id: me.id, name: me.name, color: me.color, code: me.code });
       }
     }, 900);
   }
@@ -481,7 +487,7 @@ function renderRainShell(){
   if (!coinTimerId){
     coinTimerId = setInterval(() => {
       if (coinCaught > 0 && rainRunning){
-        send({ t:'coin', n: coinCaught, id: me.id, name: me.name, color: me.color });
+        send({ t:'coin', n: coinCaught, id: me.id, name: me.name, color: me.color, code: me.code });
         coinCaught = 0;
       }
     }, 900);
@@ -568,7 +574,7 @@ function renderVote(){
     const idx = +b.dataset.i;
     vote.myIdx = idx;
     vote.counts[idx]++;
-    send({ t:'vote', idx, voter: me.id, name: me.name, color: me.color });
+    send({ t:'vote', idx, voter: me.id, name: me.name, color: me.color, code: me.code });
     renderVote();
     toast('投票成功');
   }));
