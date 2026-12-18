@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>嗨现场 · 手机端</title>
+<style>
+:root{
+  --bg1:#160a24; --bg2:#0d0718; --panel:rgba(255,255,255,.07); --line:rgba(255,255,255,.16);
+  --text:#f7f3ea; --muted:#b0a7c4;
+  --gold:#ffd166; --gold2:#ffb84d; --pink:#ff5d8f; --blue:#5ea2ff; --green:#3ddc97; --red:#ff6b6b;
+  --radius:16px;
+}
+*{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:radial-gradient(130% 100% at 50% 0%, #2a1140 0%, var(--bg2) 60%);
+  color:var(--text); font:15px/1.5 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  overflow:hidden; touch-action:manipulation; user-select:none; -webkit-user-select:none}
+button{font:inherit; color:inherit; background:none; border:none; cursor:pointer}
+input{font:inherit}
+
+/* 加入页 */
+#joinView{height:100%; display:none; flex-direction:column; align-items:center; justify-content:center; padding:28px; text-align:center}
+#joinView.on{display:flex}
+#joinLogo{font-size:44px; font-weight:900; letter-spacing:6px;
+  background:linear-gradient(180deg,#fff2cf,var(--gold2)); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+#joinSub{color:var(--muted); font-size:13px; letter-spacing:4px; margin:10px 0 34px}
+#nameInput{width:100%; max-width:320px; background:rgba(255,255,255,.09); border:1px solid var(--line); color:var(--text);
+  border-radius:14px; padding:14px 18px; font-size:17px; text-align:center; outline:none}
+#nameInput:focus{border-color:var(--gold)}
+#joinBtn{width:100%; max-width:320px; margin-top:16px; padding:15px 0; border-radius:14px; font-size:17px; font-weight:800;
+  background:linear-gradient(135deg,var(--gold),var(--gold2)); color:#2a1503}
+#joinBtn:disabled{opacity:.5}
+#joinTip{color:var(--muted); font-size:12px; margin-top:18px}
+
+/* 主界面 */
+#app{height:100%; display:none; flex-direction:column}
+#app.on{display:flex}
+#mHead{padding:16px 18px 10px; display:flex; align-items:center; gap:12px}
+#mAvatar{width:44px; height:44px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:18px; color:#1b0f2e; flex-shrink:0}
+#mName{font-weight:800; font-size:17px}
+#mStatus{color:var(--muted); font-size:12px; margin-top:2px}
+#connTag{margin-left:auto; font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:3px 10px}
+#connTag.ok{color:var(--green); border-color:rgba(61,220,151,.4)}
+#mBody{flex:1; overflow-y:auto; padding:8px 16px 90px}
+.mcard{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-bottom:12px;
+  display:flex; align-items:center; gap:14px; transition:transform .1s}
+.mcard:active{transform:scale(.97)}
+.mcard .mc-ico{width:46px; height:46px; border-radius:14px; display:flex; align-items:center; justify-content:center; flex-shrink:0}
+.mcard .mc-ico svg{width:24px; height:24px}
+.mcard .mc-t{font-weight:800; font-size:16px}
+.mcard .mc-d{color:var(--muted); font-size:12px; margin-top:2px}
+.mcard .mc-tag{margin-left:auto; font-size:11px; border-radius:999px; padding:3px 10px; border:1px solid var(--line); color:var(--muted); flex-shrink:0}
+.mcard.hot{border-color:var(--gold); box-shadow:0 0 18px rgba(255,209,102,.18)}
+.mcard.hot .mc-tag{color:#2a1503; background:linear-gradient(135deg,var(--gold),var(--gold2)); border-color:transparent; font-weight:700}
+
+/* 抽层 */
+#sheet{position:fixed; inset:0; z-index:30; display:none; flex-direction:column; background:rgba(10,5,20,.92); backdrop-filter:blur(10px)}
+#sheet.on{display:flex}
+#sheetHead{display:flex; align-items:center; gap:10px; padding:14px 16px}
+#sheetBack{width:38px; height:38px; border-radius:12px; border:1px solid var(--line); display:flex; align-items:center; justify-content:center}
+#sheetTitle{font-weight:800; font-size:17px}
+#sheetHint{color:var(--muted); font-size:12px; margin-left:auto; text-align:right}
+#sheetBody{flex:1; overflow-y:auto; padding:6px 16px 24px}
+
+/* 弹幕 */
+#dmText{width:100%; background:rgba(255,255,255,.09); border:1px solid var(--line); color:var(--text);
+  border-radius:14px; padding:13px 16px; font-size:16px; outline:none; user-select:text; -webkit-user-select:text}
+#dmSend{width:100%; margin-top:12px; padding:14px 0; border-radius:14px; font-size:16px; font-weight:800;
+  background:linear-gradient(135deg,var(--gold),var(--gold2)); color:#2a1503}
+#dmSend:disabled{opacity:.45}
+.dm-list{margin-top:14px}
+.dm-item{background:rgba(255,255,255,.06); border:1px solid var(--line); border-radius:12px; padding:9px 13px; margin-bottom:8px; font-size:14px}
+.dm-item b{color:var(--gold); margin-right:6px}
+
+/* 竞速 */
+#shakeBtn{width:100%; padding:11px 0; border-radius:12px; border:1px dashed var(--line); color:var(--muted); font-size:13px}
+#shakeBtn.on{border-color:var(--green); color:var(--green)}
+#tapPad{margin-top:14px; height:220px; border-radius:20px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
+  background:linear-gradient(160deg,#ff8fb0,var(--pink) 55%,#d63d75); color:#3d0a1e; font-weight:900;
+  box-shadow:0 10px 30px rgba(255,93,143,.3); transition:transform .08s}
+#tapPad:active{transform:scale(.96)}
+#tapPad .tp-big{font-size:34px; letter-spacing:6px}
+#tapPad .tp-small{font-size:13px; font-weight:600; opacity:.8}
+#raceMy{display:flex; gap:10px; margin-top:14px}
+.race-stat{flex:1; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:12px; text-align:center}
+.race-stat .v{font-size:24px; font-weight:900; color:var(--gold); font-variant-numeric:tabular-nums}
+.race-stat .k{font-size:12px; color:var(--muted); margin-top:2px}
+#raceWait{color:var(--muted); text-align:center; padding:30px 10px; font-size:14px}
+#raceWait.hidden{display:none}
+
+/* 金币雨 */
+#rainWrap{position:relative; height:100%; min-height:340px; border-radius:18px; overflow:hidden;
+  background:linear-gradient(180deg,#1b1030,#241040); border:1px solid var(--line)}
+#rainCv{position:absolute; inset:0; width:100%; height:100%}
+#rainHud{position:absolute; top:10px; left:12px; right:12px; display:flex; justify-content:space-between; font-size:13px; color:var(--gold); font-weight:800; pointer-events:none}
+
+/* 投票 */
+.vote-opt{width:100%; text-align:left; background:var(--panel); border:1px solid var(--line); border-radius:14px;
+  padding:15px 16px; margin-bottom:11px; display:flex; align-items:center; gap:12px}
+.vote-opt .vo-t{font-weight:700; font-size:16px}
+.vote-opt .vo-p{margin-left:auto; color:var(--gold); font-weight:800; font-variant-numeric:tabular-nums}
+.vote-opt.my{border-color:var(--gold); background:rgba(255,209,102,.1)}
+.vote-opt:disabled{opacity:.75}
+.vote-opt .bar{position:relative}
+#voteWait{color:var(--muted); text-align:center; padding:26px 8px; font-size:14px}
+
+/* toast */
+#toast{position:fixed; left:50%; bottom:60px; transform:translateX(-50%) translateY(16px); background:#241536; border:1px solid var(--line);
+  color:var(--text); border-radius:12px; padding:10px 20px; font-size:14px; opacity:0; transition:all .2s; z-index:60; max-width:82vw; text-align:center}
+#toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+#toast.warn{border-color:rgba(245,166,35,.6); color:var(--gold)}
+</style>
+</head>
+<body>
+
+<!-- 加入 -->
+<div id="joinView" class="on">
+  <div id="joinLogo">嗨现场</div>
+  <div id="joinSub">输入昵称 · 一键加入现场互动</div>
+  <input id="nameInput" maxlength="8" placeholder="你的昵称（最多8个字）">
+  <button id="joinBtn">加入现场</button>
+  <div id="joinTip">加入后即可参与：弹幕祝福 / 手速竞速 / 金币雨 / 现场投票</div>
+</div>
+
+<!-- 主界面 -->
+<div id="app">
+  <header id="mHead">
+    <div id="mAvatar">?</div>
+    <div>
+      <div id="mName">未加入</div>
+      <div id="mStatus">等待开始</div>
+    </div>
+    <span id="connTag">连接中</span>
+  </header>
+  <div id="mBody">
+    <div class="mcard" id="card-dm">
+      <div class="mc-ico" style="background:rgba(255,209,102,.15); color:var(--gold)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4c-1.3-.1-2.6-.4-3.7-1L3 20l1.2-4.1A8.4 8.4 0 1 1 21 11.5z"/></svg>
+      </div>
+      <div><div class="mc-t">弹幕祝福</div><div class="mc-d">发一句话，全场大屏都看得见</div></div>
+      <span class="mc-tag" id="tag-dm">随时玩</span>
+    </div>
+    <div class="mcard" id="card-race">
+      <div class="mc-ico" style="background:rgba(255,93,143,.15); color:var(--pink)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg>
+      </div>
+      <div><div class="mc-t">手速竞速</div><div class="mc-d">狂点或摇一摇，头像跑第一</div></div>
+      <span class="mc-tag" id="tag-race">等待开启</span>
+    </div>
+    <div class="mcard" id="card-rain">
+      <div class="mc-ico" style="background:rgba(61,220,151,.15); color:var(--green)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10h5M9.5 14h5"/></svg>
+      </div>
+      <div><div class="mc-t">金币雨</div><div class="mc-d">金币落不停，手快抢得多</div></div>
+      <span class="mc-tag" id="tag-rain">等待开启</span>
+    </div>
+    <div class="mcard" id="card-vote">
+      <div class="mc-ico" style="background:rgba(94,162,255,.15); color:var(--blue)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 5-5.5"/></svg>
+      </div>
+      <div><div class="mc-t">现场投票</div><div class="mc-d">一人一票，实时出结果</div></div>
+      <span class="mc-tag" id="tag-vote">等待开启</span>
+    </div>
+  </div>
+</div>
+
+<!-- 抽层 -->
+<div id="sheet">
+  <header id="sheetHead">
+    <button id="sheetBack">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 6l-6 6 6 6"/></svg>
+    </button>
+    <div id="sheetTitle">活动</div>
+    <div id="sheetHint"></div>
+  </header>
+  <div id="sheetBody"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ================= 工具 ================= */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let toastTimer = null;
+function toast(msg, warn){
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (warn ? ' warn' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, 2200);
+}
+
+/* ================= 状态 ================= */
+let ws = null;
+let me = null;              // {id,name,color}
+let mode = 'welcome';
+let raceRunning = false, rainRunning = false, voteOpen = false;
+let vote = { title:'', options:[], counts:[], myIdx:null };
+let raceScore = 0, raceRank = 0, raceTotal = 0;
+let coins = 0;
+let sheet = null;           // 'dm' | 'race' | 'rain' | 'vote' | null
+let raceTickList = [];
+
+/* ================= 连接 ================= */
+function connect(){
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => {
+    $('#connTag').textContent = '已连接'; $('#connTag').classList.add('ok');
+    const saved = localStorage.getItem('hi.me');
+    ws.send(JSON.stringify({ t:'hello', role:'mobile', resume: saved ? JSON.parse(saved).id : null }));
+  };
+  ws.onclose = () => { $('#connTag').textContent = '重连中'; $('#connTag').classList.remove('ok'); setTimeout(connect, 1500); };
+  ws.onerror = () => { try { ws.close(); } catch(e){} };
+  ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } handle(m); };
+}
+
+function handle(m){
+  switch(m.t){
+    case 'init':
+      mode = m.mode || 'welcome';
+      raceRunning = !!m.raceRunning; rainRunning = !!m.rainRunning;
+      if (m.vote){ voteOpen = m.vote.open; vote = { ...m.vote, myIdx: null }; }
+      renderCards(); break;
+    case 'joined':
+      me = { id:m.id, name:m.name, color:m.color };
+      localStorage.setItem('hi.me', JSON.stringify(me));
+      enterApp(); break;
+    case 'mode':
+      mode = m.mode; raceRunning = m.raceRunning; rainRunning = m.rainRunning;
+      if (m.mode === 'race' && !raceRunning) raceScore = 0;
+      if (m.mode === 'rain' && !rainRunning) coins = 0;
+      renderCards();
+      if (m.raceRunning) openSheet('race');
+      else if (m.rainRunning) openSheet('rain');
+      else if (m.voteOpen) openSheet('vote');
+      break;
+    case 'raceStart':
+      raceRunning = true; raceScore = 0; raceTickList = [];
+      if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+      openSheet('race'); renderRace();
+      break;
+    case 'raceTick':
+      raceTickList = m.list || [];
+      raceRank = raceTickList.findIndex(p => p.id === (me && me.id)) + 1;
+      raceTotal = raceTickList.length;
+      renderRace(); break;
+    case 'raceMe':
+      raceScore = m.score; renderRace(); break;
+    case 'raceEnd':
+      raceRunning = false; renderRace();
+      if (sheet === 'race') toast('竞速结束，看看大屏领奖台！');
+      break;
+    case 'rainStart':
+      rainRunning = true; coins = 0;
+      if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+      openSheet('rain'); startRain();
+      break;
+    case 'rainEnd':
+      rainRunning = false; stopRain();
+      if (sheet === 'rain') toast('金币雨结束，共抢到 ' + coins + ' 枚');
+      break;
+    case 'coinMe':
+      coins = m.coins; coinCaught = m.coins; break;
+    case 'voteOpen':
+      voteOpen = true; vote = { title:m.title, options:m.options, counts:m.options.map(() => 0), myIdx:null };
+      renderCards(); openSheet('vote'); break;
+    case 'voteTick':
+      vote.counts = m.counts; renderVote(); break;
+    case 'voteOk':
+      vote.myIdx = m.idx; renderVote(); toast('投票成功'); break;
+    case 'votedAlready':
+      toast('你已经投过票啦', true); break;
+    case 'voteClose':
+      voteOpen = false; vote.counts = m.counts; renderVote(); renderCards();
+      toast('投票已截止'); break;
+    case 'dmSlow':
+      toast('发太快啦，休息 1 秒再发', true); break;
+  }
+}
+
+/* ================= 加入 ================= */
+$('#joinBtn').addEventListener('click', doJoin);
+$('#nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') doJoin(); });
+function doJoin(){
+  const name = $('#nameInput').value.trim();
+  if (!name){ toast('先给自己起个响亮的昵称吧', true); return; }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'join', name }));
+}
+function enterApp(){
+  $('#joinView').classList.remove('on');
+  $('#app').classList.add('on');
+  $('#mAvatar').style.background = me.color;
+  $('#mAvatar').textContent = me.name.slice(0, 1);
+  $('#mName').textContent = me.name;
+  $('#mStatus').textContent = '已加入现场';
+  renderCards();
+}
+
+/* ================= 卡片 ================= */
+function renderCards(){
+  const setTag = (id, txt, hot) => { const el = $(id); el.textContent = txt; el.closest('.mcard').classList.toggle('hot', !!hot); };
+  setTag('#tag-dm', mode === 'danmaku' ? '进行中' : '随时玩', mode === 'danmaku');
+  setTag('#tag-race', raceRunning ? '进行中' : '等待开启', raceRunning);
+  setTag('#tag-rain', rainRunning ? '进行中' : '等待开启', rainRunning);
+  setTag('#tag-vote', voteOpen ? '进行中' : '等待开启', voteOpen);
+}
+$$('#mBody .mcard').forEach(c => c.addEventListener('click', () => openSheet(c.id.replace('card-', ''))));
+
+/* ================= 抽层 ================= */
+$('#sheetBack').addEventListener('click', closeSheet);
+function openSheet(name){
+  sheet = name;
+  const titles = { dm:'弹幕祝福', race:'手速竞速', rain:'金币雨', vote:'现场投票' };
+  $('#sheetTitle').textContent = titles[name];
+  $('#sheet').classList.add('on');
+  if (name === 'dm') renderDm();
+  if (name === 'race'){ renderRace(); }
+  if (name === 'rain'){ renderRainShell(); if (rainRunning) startRain(); }
+  if (name === 'vote') renderVote();
+}
+function closeSheet(){
+  sheet = null;
+  $('#sheet').classList.remove('on');
+  stopRain();
+}
+
+/* ================= 弹幕 ================= */
+let dmCd = false;
+function renderDm(){
+  $('#sheetHint').textContent = '30 字以内';
+  $('#sheetBody').innerHTML =
+    '<input id="dmText" maxlength="30" placeholder="写一句祝福 / 吐槽 / 加油的话">'
+    + '<button id="dmSend">发送到大屏</button>'
+    + '<div class="dm-list" id="dmList"></div>';
+  $('#dmSend').addEventListener('click', sendDm);
+  $('#dmText').addEventListener('keydown', e => { if (e.key === 'Enter') sendDm(); });
+}
+function sendDm(){
+  if (dmCd){ toast('发太快啦，稍等一下', true); return; }
+  const text = $('#dmText').value.trim();
+  if (!text){ toast('写点什么再发吧', true); return; }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'dm', text }));
+  const list = $('#dmList');
+  const div = document.createElement('div');
+  div.className = 'dm-item';
+  div.innerHTML = '<b>' + esc(me ? me.name : '') + '</b>' + esc(text);
+  list.prepend(div);
+  while (list.children.length > 8) list.lastChild.remove();
+  $('#dmText').value = '';
+  dmCd = true;
+  let cd = 1.5;
+  const btn = $('#dmSend'); btn.disabled = true; btn.textContent = '冷却中…';
+  const timer = setInterval(() => {
+    cd -= 0.25;
+    if (cd <= 0){ clearInterval(timer); dmCd = false; if (btn.isConnected){ btn.disabled = false; btn.textContent = '发送到大屏'; } }
+  }, 250);
+}
+
+/* ================= 竞速 ================= */
+let tapCount = 0, shakeCount = 0, flushTimer = null, shakeOn = false;
+function renderRace(){
+  $('#sheetHint').textContent = '点按钮或摇手机';
+  const waiting = !raceRunning;
+  const rankTxt = raceRank > 0 ? ('第 ' + raceRank + ' 名 / ' + Math.max(raceTotal, raceRank)) : '未上榜';
+  $('#sheetBody').innerHTML =
+    (waiting ? '<div id="raceWait">竞速还没开始。<br>大屏点「开始竞速」后，这里会自动开跑！</div>' : '')
+    + '<button id="shakeBtn">开启摇一摇（iPhone 需点此授权）</button>'
+    + '<div id="tapPad"><div class="tp-big">狂 点</div><div class="tp-small">点得越快，跑得越快</div></div>'
+    + '<div id="raceMy">'
+    + '<div class="race-stat"><div class="v" id="myScore">' + raceScore + '</div><div class="k">我的点数</div></div>'
+    + '<div class="race-stat"><div class="v">' + (waiting ? '--' : rankTxt) + '</div><div class="k">实时排名</div></div>'
+    + '</div>'
+    + '<div style="color:var(--muted);font-size:12px;margin-top:12px;text-align:center">提示：摇一摇可选，点按钮一样能拿第一</div>';
+  const pad = $('#tapPad');
+  pad.addEventListener('pointerdown', e => { e.preventDefault(); tapCount++; });
+  $('#shakeBtn').addEventListener('click', enableShake);
+  if (!flushTimer){
+    flushTimer = setInterval(() => {
+      const n = tapCount + shakeCount;
+      tapCount = 0; shakeCount = 0;
+      if (n > 0 && raceRunning && ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'race', n }));
+    }, 300);
+  }
+  renderRaceNums();
+}
+function renderRaceNums(){
+  const el = $('#myScore');
+  if (el) el.textContent = raceScore;
+  // 更新排名文字
+  const stats = document.querySelectorAll('.race-stat .v');
+  if (stats[1] && raceRunning){
+    stats[1].textContent = raceRank > 0 ? ('第 ' + raceRank + ' 名 / ' + Math.max(raceTotal, raceRank)) : '未上榜';
+  }
+}
+setInterval(() => { if (sheet === 'race') renderRaceNums(); }, 300);
+function enableShake(){
+  const btn = $('#shakeBtn');
+  const start = () => {
+    shakeOn = true; btn.classList.add('on'); btn.textContent = '摇一摇已开启，摇起来！';
+    let last = 0;
+    window.addEventListener('devicemotion', function onMotion(ev){
+      if (!shakeOn) return window.removeEventListener('devicemotion', onMotion);
+      const a = ev.accelerationIncludingGravity;
+      if (!a) return;
+      const mag = Math.sqrt((a.x || 0) ** 2 + (a.y || 0) ** 2 + (a.z || 0) ** 2);
+      if (last && Math.abs(mag - last) > 14) shakeCount++;
+      last = mag;
+    });
+  };
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function'){
+    DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') start(); else toast('未授权摇一摇，用点按钮一样能赢', true); }).catch(() => toast('当前环境不支持摇一摇，用点按钮', true));
+  } else if (typeof DeviceMotionEvent !== 'undefined'){
+    start();
+  } else {
+    toast('当前环境不支持摇一摇，用点按钮', true);
+  }
+}
+
+/* ================= 金币雨（手机端） ================= */
+let rainTimerId = null, coinCaught = 0, coinFx = [], coinAnim = null;
+function renderRainShell(){
+  $('#sheetHint').textContent = rainRunning ? '点击金币抓取' : '等待开始';
+  $('#sheetBody').innerHTML =
+    '<div id="rainWrap"><canvas id="rainCv"></canvas>'
+    + '<div id="rainHud"><span id="hudCoins">金币 0</span><span id="hudTime"></span></div></div>'
+    + '<div style="color:var(--muted);font-size:12px;margin-top:10px;text-align:center">金币雨开始后，点到的每一枚都算你的</div>';
+  sizeRainCv();
+  $('#rainCv').addEventListener('pointerdown', catchCoin);
+}
+function sizeRainCv(){
+  const cv = $('#rainCv'); if (!cv) return;
+  const wrap = $('#rainWrap');
+  cv.width = wrap.clientWidth; cv.height = wrap.clientHeight;
+}
+window.addEventListener('resize', () => { if (sheet === 'rain') sizeRainCv(); });
+function startRain(){
+  if (coinAnim) return;
+  coinFx = []; coinCaught = coins;
+  let spawn = 0;
+  const cv = $('#rainCv'); if (!cv) return;
+  const g = cv.getContext('2d');
+  const loop = (ts) => {
+    const c2 = $('#rainCv');
+    if (!c2){ coinAnim = null; return; }
+    if (!rainRunning && coinFx.length === 0){ coinAnim = null; return; }
+    if (rainRunning && ts - spawn > 260){
+      spawn = ts;
+      coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
+    }
+    g.clearRect(0, 0, c2.width, c2.height);
+    coinFx.forEach(c => { if (c.alive){ c.y += c.v; c.sway += .05; c.x += Math.sin(c.sway) * .5; } else c.pop += .1; });
+    coinFx = coinFx.filter(c => (c.alive && c.y < c2.height + 30) || c.pop < 1);
+    coinFx.forEach(c => {
+      const a = c.alive ? 1 : Math.max(0, 1 - c.pop);
+      g.globalAlpha = a;
+      g.beginPath(); g.arc(c.x, c.y, c.r * (c.alive ? 1 : 1 + c.pop * .6), 0, 7);
+      const grad = g.createRadialGradient(c.x - c.r * .3, c.y - c.r * .3, c.r * .1, c.x, c.y, c.r);
+      grad.addColorStop(0, '#fff3c4'); grad.addColorStop(.6, '#ffd166'); grad.addColorStop(1, '#f0a63a');
+      g.fillStyle = grad; g.fill();
+      g.fillStyle = 'rgba(160,90,0,.9)';
+      g.font = 'bold ' + (c.r * .9) + 'px sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('¥', c.x, c.y + 1);
+      g.globalAlpha = 1;
+    });
+    $('#hudCoins').textContent = '金币 ' + coinCaught;
+    $('#hudTime').textContent = rainRunning ? Math.max(0, Math.ceil((rainEndAt - Date.now()) / 1000)) + 's' : '结束';
+    coinAnim = requestAnimationFrame(loop);
+  };
+  coinAnim = requestAnimationFrame(loop);
+}
+function stopRain(){ if (coinAnim){ cancelAnimationFrame(coinAnim); coinAnim = null; } }
+function catchCoin(e){
+  if (!rainRunning) return;
+  const cv = $('#rainCv');
+  const rect = cv.getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  let hit = false;
+  for (const c of coinFx){
+    if (c.alive && Math.hypot(c.x - x, c.y - y) <= c.r + 18){
+      c.alive = false; hit = true; coinCaught++; break;
+    }
+  }
+  if (hit && navigator.vibrate) navigator.vibrate(12);
+}
+
+/* ================= 投票 ================= */
+function renderVote(){
+  $('#sheetHint').textContent = voteOpen ? '一人一票' : (vote.options.length ? '已截止' : '等待发起');
+  if (!vote.options.length){
+    $('#sheetBody').innerHTML = '<div id="voteWait">主持人还没发起投票。<br>发起后这里会自动打开。</div>';
+    return;
+  }
+  const total = Math.max(1, vote.counts.reduce((a, b) => a + b, 0));
+  $('#sheetBody').innerHTML =
+    '<div style="font-weight:800;font-size:18px;margin:8px 0 16px;color:var(--gold)">' + esc(vote.title) + '</div>'
+    + vote.options.map((o, i) => {
+      const locked = vote.myIdx !== null || !voteOpen;
+      const pct = Math.round(vote.counts[i] / total * 100);
+      return '<button class="vote-opt' + (vote.myIdx === i ? ' my' : '') + '" data-i="' + i + '" ' + (locked ? 'disabled' : '') + '>'
+        + '<span class="vo-t">' + esc(o) + '</span>'
+        + '<span class="vo-p">' + vote.counts[i] + ' 票 · ' + pct + '%' + (vote.myIdx === i ? ' · 已投' : '') + '</span>'
+        + '</button>';
+    }).join('')
+    + '<div style="color:var(--muted);font-size:12px;text-align:center;margin-top:8px">' + (vote.myIdx !== null ? '你已投票，结果实时更新中' : '点击选项即可投票') + '</div>';
+  $$('#sheetBody .vote-opt').forEach(b => b.addEventListener('click', () => {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'vote', idx: +b.dataset.i }));
+  }));
+}
+
+/* ================= 启动 ================= */
+const saved = localStorage.getItem('hi.me');
+if (saved){
+  try { me = JSON.parse(saved); } catch(e){}
+}
+connect();
+</script>
+</body>
+</html>
