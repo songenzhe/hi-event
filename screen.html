@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>嗨现场 · 互动大屏</title>
+<style>
+:root{
+  --bg1:#160a24; --bg2:#0d0718; --panel:rgba(255,255,255,.06); --line:rgba(255,255,255,.14);
+  --text:#f7f3ea; --muted:#b9b0c9;
+  --gold:#ffd166; --gold2:#ffb84d; --pink:#ff5d8f; --blue:#5ea2ff; --green:#3ddc97; --red:#ff6b6b;
+  --radius:16px;
+}
+*{box-sizing:border-box; margin:0; padding:0}
+html,body{height:100%}
+body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%); color:var(--text);
+  font:16px/1.5 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; overflow:hidden}
+#fx{position:fixed; inset:0; pointer-events:none; z-index:0}
+
+/* 顶栏 */
+#topbar{position:fixed; top:0; left:0; right:0; height:64px; display:flex; align-items:center; gap:18px;
+  padding:0 28px; z-index:10; background:linear-gradient(180deg, rgba(0,0,0,.35), transparent)}
+#brand{font-size:22px; font-weight:900; letter-spacing:3px;
+  background:linear-gradient(180deg,#fff2cf,var(--gold2)); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+#modePills{display:flex; gap:8px; margin-left:8px}
+.pill{font-size:13px; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:3px 14px}
+.pill.on{color:#2a1503; background:linear-gradient(135deg,var(--gold),var(--gold2)); border-color:transparent; font-weight:700}
+#topRight{margin-left:auto; display:flex; align-items:center; gap:16px}
+#onlineNum{font-size:14px; color:var(--gold); font-weight:700}
+#onlineNum small{color:var(--muted); font-weight:400}
+#connDot{width:10px; height:10px; border-radius:50%; background:var(--red); transition:background .2s}
+#connDot.ok{background:var(--green)}
+#fsBtn{border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:10px; padding:6px 14px; cursor:pointer; font-size:13px}
+
+/* 舞台 */
+#stage{position:fixed; inset:64px 0 84px; z-index:1}
+.view{position:absolute; inset:0; display:none}
+.view.on{display:block}
+
+/* ---- 欢迎墙 ---- */
+#v-welcome{display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center}
+#v-welcome.on{display:flex}
+#bigTitle{font-size:min(9vw,110px); font-weight:900; letter-spacing:10px; line-height:1.1;
+  background:linear-gradient(180deg,#fff6dd 0%,var(--gold) 45%,#ff9d5c 100%);
+  -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 6px 30px rgba(255,180,70,.35))}
+#bigSub{color:var(--muted); font-size:min(2.2vw,22px); letter-spacing:8px; margin:14px 0 30px}
+#qrCard{display:flex; gap:34px; align-items:center; background:rgba(255,255,255,.07); border:1px solid var(--line);
+  border-radius:22px; padding:26px 40px; backdrop-filter:blur(8px)}
+#qrBox{background:#fff; border-radius:14px; padding:12px; width:190px; height:190px; display:flex; align-items:center; justify-content:center}
+#qrBox img,#qrBox canvas{width:100%; height:100%}
+#qrFail{color:#5b4a72; font-size:12px; max-width:160px; word-break:break-all}
+.qr-right{text-align:left}
+.qr-step{font-size:min(2vw,20px); font-weight:700; margin:10px 0}
+.qr-step b{color:var(--gold)}
+.qr-hint{color:var(--muted); font-size:14px}
+#joinCount{font-size:min(3vw,34px); font-weight:900; color:var(--gold); margin-top:8px}
+#joinCount small{font-size:14px; color:var(--muted); font-weight:400}
+#avatarSea{position:absolute; inset:0; overflow:hidden; z-index:-1}
+.sea-avatar{position:absolute; width:54px; height:54px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  font-weight:800; font-size:20px; color:#1b0f2e; opacity:.5; animation:floaty 6s ease-in-out infinite}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-16px)}}
+
+/* ---- 弹幕 ---- */
+#v-danmaku{display:none}
+#v-danmaku.on{display:block}
+.dm-lane{position:absolute; left:0; right:0; height:11%; overflow:hidden}
+.dm-item{position:absolute; left:100%; white-space:nowrap; display:flex; align-items:center; gap:12px;
+  background:rgba(20,10,34,.55); border:1px solid rgba(255,255,255,.14); border-radius:999px;
+  padding:8px 26px 8px 10px; font-size:min(2.6vh,24px); will-change:transform;
+  animation:dmfly 9s linear forwards; backdrop-filter:blur(4px)}
+@keyframes dmfly{from{transform:translateX(0)}to{transform:translateX(calc(-100vw - 100%))}}
+.dm-avatar{width:2.2em; height:2.2em; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  font-size:.85em; font-weight:800; color:#1b0f2e; flex-shrink:0}
+.dm-name{color:var(--gold); font-weight:700; margin-right:2px}
+#dmHint{position:absolute; bottom:4%; left:50%; transform:translateX(-50%); color:var(--muted); font-size:16px;
+  background:rgba(0,0,0,.3); padding:8px 22px; border-radius:999px; border:1px solid var(--line)}
+
+/* ---- 竞速 ---- */
+#v-race{display:none; flex-direction:column; padding:20px 4vw}
+#v-race.on{display:flex}
+#raceHead{display:flex; align-items:baseline; gap:20px; margin-bottom:12px}
+#raceTitle{font-size:min(3.4vw,34px); font-weight:900; color:var(--gold)}
+#raceTimer{font-size:min(5vw,52px); font-weight:900; font-variant-numeric:tabular-nums; color:var(--text)}
+#raceTimer.hot{color:var(--red)}
+#raceTip{color:var(--muted); font-size:14px; margin-left:auto}
+#raceTrack{flex:1; display:flex; flex-direction:column; gap:10px; overflow:hidden}
+.lane{display:flex; align-items:center; gap:14px; background:rgba(255,255,255,.05); border:1px solid var(--line);
+  border-radius:999px; padding:6px 18px 6px 8px}
+.lane .rk{width:2.2em; text-align:center; font-weight:900; color:var(--muted); font-size:15px}
+.lane.top .rk{color:var(--gold)}
+.lane .av{width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  font-weight:900; color:#1b0f2e; flex-shrink:0; font-size:16px}
+.lane .nm{width:8em; font-weight:700; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.lane .bar{flex:1; height:16px; background:rgba(255,255,255,.08); border-radius:999px; overflow:hidden}
+.lane .bar i{display:block; height:100%; width:0; border-radius:999px; transition:width .3s; background:linear-gradient(90deg,var(--blue),#8fb8ff)}
+.lane.top .bar i{background:linear-gradient(90deg,var(--gold2),var(--gold))}
+.lane .sc{width:4.5em; text-align:right; font-weight:800; font-variant-numeric:tabular-nums; color:var(--gold)}
+#raceEmpty{color:var(--muted); text-align:center; margin:auto; font-size:18px}
+
+/* 领奖台弹层 */
+#podium{position:absolute; inset:0; display:none; align-items:center; justify-content:center; z-index:30;
+  background:rgba(10,4,20,.72); backdrop-filter:blur(6px)}
+#podium.on{display:flex}
+#podium .pd-box{text-align:center}
+#podium .pd-title{font-size:min(5vw,52px); font-weight:900; letter-spacing:6px; color:var(--gold); margin-bottom:30px}
+.pd-row{display:flex; gap:26px; justify-content:center; align-items:flex-end}
+.pd-card{background:rgba(255,255,255,.08); border:1px solid var(--line); border-radius:18px; padding:22px 30px; min-width:170px;
+  animation:pdUp .5s ease both}
+.pd-card:nth-child(1){order:2; padding-bottom:60px; border-color:var(--gold); box-shadow:0 0 40px rgba(255,209,102,.25)}
+.pd-card:nth-child(2){order:1}
+.pd-card:nth-child(3){order:3}
+@keyframes pdUp{from{transform:translateY(40px); opacity:0}to{transform:translateY(0); opacity:1}}
+.pd-card .pd-rank{font-size:15px; color:var(--muted); letter-spacing:3px}
+.pd-card:nth-child(1) .pd-rank{color:var(--gold)}
+.pd-card .pd-av{width:64px; height:64px; border-radius:50%; margin:10px auto; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:24px; color:#1b0f2e}
+.pd-card .pd-name{font-size:19px; font-weight:800}
+.pd-card .pd-score{font-size:14px; color:var(--gold); margin-top:6px; font-variant-numeric:tabular-nums}
+
+/* ---- 金币雨 ---- */
+#v-rain{display:none}
+#v-rain.on{display:block}
+#rainCanvas{position:absolute; inset:0; width:100%; height:100%}
+#rainRank{position:absolute; right:2vw; top:16px; width:250px; background:rgba(10,5,22,.72); border:1px solid var(--line);
+  border-radius:16px; padding:14px 16px; backdrop-filter:blur(6px)}
+#rainRank h4{font-size:15px; color:var(--gold); margin-bottom:8px; letter-spacing:2px}
+.rk-row{display:flex; align-items:center; gap:8px; font-size:14px; padding:4px 0}
+.rk-row .av{width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; color:#1b0f2e}
+.rk-row .nm{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rk-row .sc{color:var(--gold); font-weight:800; font-variant-numeric:tabular-nums}
+#rainStatus{position:absolute; left:50%; top:14px; transform:translateX(-50%); text-align:center}
+#rainTimer{font-size:min(6vw,64px); font-weight:900; color:var(--gold); text-shadow:0 4px 24px rgba(255,180,70,.4)}
+#rainTip{color:var(--muted); font-size:15px}
+
+/* ---- 投票 ---- */
+#v-vote{display:none; flex-direction:column; align-items:center; justify-content:center; padding:0 8vw}
+#v-vote.on{display:flex}
+#voteTitle{font-size:min(4.5vw,46px); font-weight:900; color:var(--gold); margin-bottom:34px; letter-spacing:4px}
+.vote-row{width:100%; max-width:900px; margin-bottom:18px; background:rgba(255,255,255,.06); border:1px solid var(--line);
+  border-radius:999px; padding:10px 26px; display:flex; align-items:center; gap:16px}
+.vote-row .opt{font-size:min(2vw,22px); font-weight:700; width:9em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.vote-row .track{flex:1; height:22px; background:rgba(255,255,255,.08); border-radius:999px; overflow:hidden}
+.vote-row .track i{display:block; height:100%; width:0; border-radius:999px; transition:width .5s;
+  background:linear-gradient(90deg,var(--pink),#ff9db8)}
+.vote-row.win{border-color:var(--gold); box-shadow:0 0 30px rgba(255,209,102,.3)}
+.vote-row.win .track i{background:linear-gradient(90deg,var(--gold2),var(--gold))}
+.vote-row .cnt{width:7em; text-align:right; font-size:16px; color:var(--gold); font-weight:800; font-variant-numeric:tabular-nums}
+#voteClosed{display:none; margin-top:26px; font-size:min(2.6vw,26px); font-weight:900; color:var(--gold); letter-spacing:3px}
+#voteClosed.on{display:block}
+#voteEmpty{color:var(--muted); font-size:18px}
+
+/* ---- 操作台 ---- */
+#ctrl{position:fixed; left:0; right:0; bottom:0; height:84px; display:flex; align-items:center; gap:10px; padding:0 20px;
+  background:linear-gradient(0deg, rgba(0,0,0,.55), transparent); z-index:20}
+#ctrl .grp{display:flex; gap:8px; align-items:center}
+#ctrl .grp-label{font-size:12px; color:var(--muted); margin-right:2px}
+.cbtn{border:1px solid var(--line); background:rgba(255,255,255,.07); color:var(--text); border-radius:12px;
+  padding:10px 16px; font-size:14px; font-weight:600; cursor:pointer; transition:all .12s}
+.cbtn:hover{background:rgba(255,255,255,.14)}
+.cbtn.on{background:linear-gradient(135deg,var(--gold),var(--gold2)); color:#2a1503; border-color:transparent}
+.cbtn.act{background:linear-gradient(135deg,var(--pink),#ff8fb0); color:#3d0a1e; border-color:transparent}
+.cbtn.danger{border-color:rgba(255,107,107,.5); color:var(--red)}
+#ctrlHint{margin-left:auto; color:var(--muted); font-size:12px; max-width:300px; text-align:right}
+
+/* 投票发起弹窗 */
+#voteModal{position:fixed; inset:0; z-index:50; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.6)}
+#voteModal.on{display:flex}
+#voteModal .box{background:#1d1030; border:1px solid var(--line); border-radius:18px; padding:26px; width:420px}
+#voteModal h3{color:var(--gold); margin-bottom:14px; letter-spacing:2px}
+#voteModal label{display:block; color:var(--muted); font-size:13px; margin:12px 0 6px}
+#voteModal input{width:100%; background:rgba(255,255,255,.08); border:1px solid var(--line); color:var(--text);
+  border-radius:10px; padding:10px 14px; font-size:15px; outline:none}
+#voteModal .row-btn{display:flex; gap:10px; justify-content:flex-end; margin-top:20px}
+</style>
+</head>
+<body>
+<canvas id="fx"></canvas>
+
+<header id="topbar">
+  <div id="brand">嗨现场</div>
+  <div id="modePills">
+    <span class="pill on" data-m="welcome">欢迎墙</span>
+    <span class="pill" data-m="danmaku">弹幕</span>
+    <span class="pill" data-m="race">竞速</span>
+    <span class="pill" data-m="rain">金币雨</span>
+    <span class="pill" data-m="vote">投票</span>
+  </div>
+  <div id="topRight">
+    <span id="onlineNum">0<small> 人在线</small></span>
+    <span id="connDot" title="连接状态"></span>
+    <button id="fsBtn">全屏</button>
+  </div>
+</header>
+
+<main id="stage">
+  <!-- 欢迎墙 -->
+  <section class="view on" id="v-welcome">
+    <div id="avatarSea"></div>
+    <div id="bigTitle">嗨现场</div>
+    <div id="bigSub">部门联动 · 全员开黑</div>
+    <div id="qrCard">
+      <div id="qrBox"><div id="qrFail">二维码加载中…</div></div>
+      <div class="qr-right">
+        <div class="qr-step">第一步 <b>手机扫码</b> 或输入大屏上的网址</div>
+        <div class="qr-step">第二步 输入<b>昵称</b>，一键加入现场</div>
+        <div class="qr-step">第三步 弹幕、竞速、金币雨、投票 <b>全员开玩</b></div>
+        <div id="joinCount">0 <small>位伙伴已入场</small></div>
+        <div class="qr-hint" id="joinUrl"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 弹幕 -->
+  <section class="view" id="v-danmaku">
+    <div id="dmTracks"></div>
+    <div id="dmHint">手机上发祝福，全场都看得见</div>
+  </section>
+
+  <!-- 竞速 -->
+  <section class="view" id="v-race">
+    <div id="raceHead">
+      <div id="raceTitle">手速竞速 · 全员开跑</div>
+      <div id="raceTimer">--</div>
+      <div id="raceTip">手机上狂点按钮或开启摇一摇，头像跑得快者胜</div>
+    </div>
+    <div id="raceTrack"><div id="raceEmpty">等待开始：点击下方「开始竞速」按钮</div></div>
+    <div id="podium"><div class="pd-box">
+      <div class="pd-title">冠军诞生</div>
+      <div class="pd-row" id="podiumRow"></div>
+    </div></div>
+  </section>
+
+  <!-- 金币雨 -->
+  <section class="view" id="v-rain">
+    <canvas id="rainCanvas"></canvas>
+    <div id="rainStatus">
+      <div id="rainTimer">--</div>
+      <div id="rainTip">金币落不停，手机上点得快的抱走最多</div>
+    </div>
+    <div id="rainRank"><h4>抢币排行</h4><div id="rainRankList"><div class="rk-row" style="color:var(--muted)">暂无数据</div></div></div>
+  </section>
+
+  <!-- 投票 -->
+  <section class="view" id="v-vote">
+    <div id="voteTitle">现场投票</div>
+    <div id="voteList"><div id="voteEmpty">点击下方「发起投票」开始</div></div>
+    <div id="voteClosed">投票结果公布</div>
+  </section>
+</main>
+
+<!-- 操作台 -->
+<footer id="ctrl">
+  <div class="grp">
+    <span class="grp-label">模式</span>
+    <button class="cbtn on" data-mode="welcome">欢迎墙</button>
+    <button class="cbtn" data-mode="danmaku">弹幕墙</button>
+    <button class="cbtn" data-mode="race">竞速</button>
+    <button class="cbtn" data-mode="rain">金币雨</button>
+    <button class="cbtn" data-mode="vote">投票</button>
+  </div>
+  <div class="grp">
+    <span class="grp-label">玩法</span>
+    <button class="cbtn act" id="btnRace">开始竞速 45s</button>
+    <button class="cbtn act" id="btnRain">开始金币雨 25s</button>
+    <button class="cbtn act" id="btnVote">发起投票</button>
+  </div>
+  <div class="grp">
+    <button class="cbtn danger" id="btnClear">清空弹幕</button>
+  </div>
+  <div id="ctrlHint">此操作栏仅投影操作员使用 · 可按 F11 隐藏系统任务栏</div>
+</footer>
+
+<!-- 发起投票弹窗 -->
+<div id="voteModal"><div class="box">
+  <h3>发起现场投票</h3>
+  <label>投票标题</label>
+  <input id="vmTitle" placeholder="如：最佳节目评选" maxlength="20">
+  <label>选项（用逗号分隔，2~6 个）</label>
+  <input id="vmOpts" placeholder="如：节目一,节目二,节目三" maxlength="80">
+  <div class="row-btn">
+    <button class="cbtn" id="vmCancel">取消</button>
+    <button class="cbtn act" id="vmOk">开始投票</button>
+  </div>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+/* ================= 配置 ================= */
+const CONFIG = {
+  SUPABASE_URL: 'https://hfpcxjljixhcvzuootxz.supabase.co',
+  ANON_KEY: 'sb_publishable_uZAz9fheq1efhVvG432h7A_boFEL7Kk',
+  MOBILE_URL: 'https://songenzhe.github.io/hi-event/mobile.html',
+  CHANNEL: 'hi-event-live'
+};
+
+/* ================= 基础 ================= */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let onlineN = 0;
+let raceEndAt = 0, raceRunning = false;
+let rainEndAt = 0, rainRunning = false;
+let voteState = { open:false, title:'', options:[], counts:[], winner:null };
+let mode = 'welcome';
+
+/* ================= Supabase 实时通道 ================= */
+let sb = null, ch = null;
+const players = new Map();        // presence: id -> {id,name,color}
+const raceScores = new Map();     // id -> {name,color,score}
+const coinScores = new Map();     // id -> {name,color,score}
+
+function initRealtime(){
+  sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.ANON_KEY, {
+    realtime: { params: { eventsPerSecond: 30 } }
+  });
+  ch = sb.channel(CONFIG.CHANNEL, { config: { broadcast: { self: false } } });
+  ch.on('broadcast', { event: 'ev' }, ({ payload }) => { try { handle(payload); } catch(e){} })
+    .on('presence', { event: 'sync' }, () => {
+      const st = ch.presenceState();
+      players.clear();
+      Object.values(st).forEach(arr => { const p = arr[0]; if (p && p.id) players.set(p.id, p); });
+      onlineN = players.size;
+      setOnline();
+      renderAvatarSea([...players.values()]);
+    })
+    .subscribe(status => {
+      $('#connDot').classList.toggle('ok', status === 'SUBSCRIBED');
+      if (status === 'SUBSCRIBED') buildQR();
+    });
+}
+function send(o){ if (ch && ch.state === 'joined') ch.send({ type: 'broadcast', event: 'ev', payload: o }); }
+
+/* ================= 消息处理 ================= */
+let raceRenderDirty = false;
+function handle(m){
+  switch(m.t){
+    case 'mode': applyMode(m.mode); break;
+    case 'dm': if (mode === 'danmaku') pushDanmaku(m); break;
+    case 'raceStart':
+      raceRunning = true; raceEndAt = Date.now() + m.dur * 1000;
+      raceScores.clear();
+      $('#podium').classList.remove('on');
+      renderRace([]);
+      break;
+    case 'race': {
+      const e = raceScores.get(m.id) || { name: m.name || '玩家', color: m.color || '#999', score: 0 };
+      e.score += m.n;
+      raceScores.set(m.id, e);
+      if (!raceRenderDirty){ raceRenderDirty = true; setTimeout(() => { raceRenderDirty = false; renderRace(raceList()); }, 300); }
+      break;
+    }
+    case 'raceEnd':
+      raceRunning = false;
+      renderRace(raceList());
+      showPodium(m.podium || [], '手速竞速');
+      break;
+    case 'rainStart':
+      rainRunning = true; rainEndAt = Date.now() + m.dur * 1000;
+      coinScores.clear();
+      startRainFx();
+      break;
+    case 'rainEnd':
+      rainRunning = false;
+      renderRainRank(rainList());
+      showPodium(m.podium || [], '抢币高手');
+      break;
+    case 'coin': {
+      const e = coinScores.get(m.id) || { name: m.name || '玩家', color: m.color || '#999', score: 0 };
+      e.score += m.n;
+      coinScores.set(m.id, e);
+      break;
+    }
+    case 'voteOpen':
+      voteState = { open:true, title:m.title, options:m.options, counts:m.options.map(() => 0), voters:new Map(), winner:null };
+      renderVote(); break;
+    case 'vote': {
+      if (!voteState.open) break;
+      if (voteState.voters.has(m.voter)) break;
+      if (!(m.idx >= 0 && m.idx < voteState.counts.length)) break;
+      voteState.voters.set(m.voter, m.idx);
+      voteState.counts[m.idx]++;
+      renderVote(); break;
+    }
+    case 'voteClose':
+      voteState.open = false;
+      voteState.counts = m.counts || voteState.counts;
+      voteState.winner = m.winner;
+      renderVote(); break;
+  }
+}
+function raceList(){
+  return [...raceScores.values()].map(e => ({ name: e.name, color: e.color, score: e.score })).sort((a,b) => b.score - a.score);
+}
+function rainList(){
+  return [...coinScores.values()].map(e => ({ name: e.name, color: e.color, score: e.score })).sort((a,b) => b.score - a.score);
+}
+
+/* ================= 模式切换 ================= */
+function applyMode(m){
+  mode = m;
+  $$('.view').forEach(v => v.classList.remove('on'));
+  const el = $('#v-' + m); if (el) el.classList.add('on');
+  $$('#modePills .pill').forEach(p => p.classList.toggle('on', p.dataset.m === m));
+  $$('#ctrl [data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  if (m !== 'rain') stopRainFx();
+  if (m === 'rain') startRainFx();
+  if (m === 'welcome') buildQR();
+}
+
+/* ================= 欢迎墙 ================= */
+let qrBuilt = false;
+function buildQR(){
+  if (qrBuilt) return; qrBuilt = true;
+  $('#joinUrl').textContent = '网址：' + CONFIG.MOBILE_URL;
+  if (typeof QRCode === 'function'){
+    $('#qrBox').innerHTML = '';
+    try { new QRCode($('#qrBox'), { text: CONFIG.MOBILE_URL, width: 166, height: 166, colorDark: '#1b0f2e', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M }); return; } catch(e){}
+  }
+  $('#qrFail').textContent = '二维码加载失败，请输入下方网址进入';
+}
+function setOnline(){ $('#onlineNum').innerHTML = onlineN + '<small> 人在线</small>'; }
+function renderAvatarSea(list){
+  const sea = $('#avatarSea'); sea.innerHTML = '';
+  list.slice(0, 26).forEach((p, i) => {
+    const d = document.createElement('div');
+    d.className = 'sea-avatar';
+    d.style.background = p.color;
+    d.style.left = (6 + Math.random() * 86) + '%';
+    d.style.top = (8 + Math.random() * 78) + '%';
+    d.style.animationDelay = (Math.random() * 4) + 's';
+    d.textContent = (p.name || '友').slice(0, 1);
+    sea.appendChild(d);
+  });
+}
+
+/* ================= 弹幕 ================= */
+const LANES = 5;
+let laneCursor = 0;
+function pushDanmaku(d){
+  // 100 人并发保险丝：屏上同时超过 80 条时丢弃新弹幕，防止大屏卡顿
+  if ($('#dmTracks').querySelectorAll('.dm-item').length > 80) return;
+  const tracks = $('#dmTracks');
+  if (tracks.children.length < LANES){
+    for (let i = 0; i < LANES; i++){
+      const lane = document.createElement('div');
+      lane.className = 'dm-lane';
+      lane.style.top = (i * 11 + 4) + '%';
+      tracks.appendChild(lane);
+    }
+  }
+  const lane = tracks.children[laneCursor % LANES]; laneCursor++;
+  const item = document.createElement('div');
+  item.className = 'dm-item';
+  item.innerHTML = '<span class="dm-avatar" style="background:' + d.color + '">' + esc((d.name || '友').slice(0,1)) + '</span>'
+    + '<span class="dm-name">' + esc(d.name || '') + '</span><span>' + esc(d.text || '') + '</span>';
+  lane.appendChild(item);
+  item.addEventListener('animationend', () => item.remove());
+}
+
+/* ================= 竞速 ================= */
+function renderRace(list){
+  const track = $('#raceTrack');
+  if (!list || !list.length){
+    if (!raceRunning) track.innerHTML = '<div id="raceEmpty">等待开始：点击下方「开始竞速」按钮</div>';
+    return;
+  }
+  const shown = list.slice(0, 12);
+  const max = Math.max(1, shown[0] ? shown[0].score : 1);
+  track.innerHTML = shown.map((p, i) =>
+    '<div class="lane' + (i < 3 ? ' top' : '') + '">'
+    + '<span class="rk">' + (i + 1) + '</span>'
+    + '<span class="av" style="background:' + p.color + '">' + esc((p.name || '友').slice(0,1)) + '</span>'
+    + '<span class="nm">' + esc(p.name || '') + '</span>'
+    + '<span class="bar"><i style="width:' + Math.min(100, p.score / max * 100).toFixed(1) + '%"></i></span>'
+    + '<span class="sc">' + p.score + '</span>'
+    + '</div>').join('')
+    + (list.length > 12 ? '<div style="color:var(--muted);font-size:13px;padding:6px 20px">其他 ' + (list.length - 12) + ' 位选手也在努力奔跑…</div>' : '');
+}
+function showPodium(podium, label){
+  const row = $('#podiumRow');
+  const medals = ['冠军', '亚军', '季军'];
+  row.innerHTML = podium.map((p, i) =>
+    '<div class="pd-card" style="animation-delay:' + (i * .12) + 's">'
+    + '<div class="pd-rank">' + (medals[i] || '') + '</div>'
+    + '<div class="pd-av" style="background:' + p.color + '">' + esc((p.name || '友').slice(0,1)) + '</div>'
+    + '<div class="pd-name">' + esc(p.name || '') + '</div>'
+    + '<div class="pd-score">' + p.score + ' 分</div>'
+    + '</div>').join('');
+  $('.pd-title').textContent = label + ' · 领奖台';
+  $('#podium').classList.add('on');
+  setTimeout(() => $('#podium').classList.remove('on'), 8000);
+}
+function finalizeRace(){
+  if (!raceRunning) return;
+  raceRunning = false;
+  const podium = raceList().slice(0, 3);
+  send({ t: 'raceEnd', podium });
+  renderRace(raceList());
+  showPodium(podium, '手速竞速');
+}
+setInterval(() => {
+  if (!raceRunning){ $('#raceTimer').textContent = '--'; $('#raceTimer').classList.remove('hot'); return; }
+  const left = Math.max(0, Math.ceil((raceEndAt - Date.now()) / 1000));
+  $('#raceTimer').textContent = left + 's';
+  $('#raceTimer').classList.toggle('hot', left <= 10);
+  if (left <= 0) finalizeRace();
+}, 200);
+
+/* ================= 金币雨（大屏特效） ================= */
+const rc = $('#rainCanvas');
+const rg = rc.getContext('2d');
+let coinsFx = [], rainAnim = null, rainSpawnAt = 0;
+function sizeRainCanvas(){ rc.width = rc.clientWidth; rc.height = rc.clientHeight; }
+window.addEventListener('resize', sizeRainCanvas);
+function startRainFx(){
+  sizeRainCanvas();
+  if (rainAnim) return;
+  coinsFx = [];
+  rainSpawnAt = 0;
+  const loop = (ts) => {
+    if (!rainRunning && coinsFx.length === 0){ rainAnim = null; return; }
+    rg.clearRect(0, 0, rc.width, rc.height);
+    if (rainRunning && ts - rainSpawnAt > 160){
+      rainSpawnAt = ts;
+      for (let i = 0; i < 3; i++){
+        coinsFx.push({ x: Math.random() * rc.width, y: -30, r: 16 + Math.random() * 16, v: 2.2 + Math.random() * 3.4, sway: Math.random() * Math.PI * 2 });
+      }
+    }
+    coinsFx.forEach(c => { c.y += c.v; c.sway += 0.03; c.x += Math.sin(c.sway) * 0.6; });
+    coinsFx = coinsFx.filter(c => c.y < rc.height + 40);
+    coinsFx.forEach(c => {
+      rg.beginPath(); rg.arc(c.x, c.y, c.r, 0, 7);
+      const g = rg.createRadialGradient(c.x - c.r * .3, c.y - c.r * .3, c.r * .1, c.x, c.y, c.r);
+      g.addColorStop(0, '#fff3c4'); g.addColorStop(.6, '#ffd166'); g.addColorStop(1, '#f0a63a');
+      rg.fillStyle = g; rg.fill();
+      rg.fillStyle = 'rgba(160,90,0,.85)';
+      rg.font = 'bold ' + (c.r * .9) + 'px sans-serif';
+      rg.textAlign = 'center'; rg.textBaseline = 'middle';
+      rg.fillText('¥', c.x, c.y + 1);
+    });
+    rainAnim = requestAnimationFrame(loop);
+  };
+  rainAnim = requestAnimationFrame(loop);
+}
+function stopRainFx(){ rainRunning = false; }
+function finalizeRain(){
+  if (!rainRunning) return;
+  rainRunning = false;
+  const podium = rainList().slice(0, 3);
+  send({ t: 'rainEnd', podium });
+  renderRainRank(rainList());
+  showPodium(podium, '抢币高手');
+}
+setInterval(() => {
+  if (!rainRunning){ $('#rainTimer').textContent = '--'; return; }
+  const left = Math.max(0, Math.ceil((rainEndAt - Date.now()) / 1000));
+  $('#rainTimer').textContent = left + 's';
+  if (left <= 0) finalizeRain();
+}, 200);
+function renderRainRank(list){
+  const el = $('#rainRankList');
+  if (!list || !list.length){ el.innerHTML = '<div class="rk-row" style="color:var(--muted)">暂无数据</div>'; return; }
+  el.innerHTML = list.map((p, i) =>
+    '<div class="rk-row"><span style="width:1.4em;color:var(--muted)">' + (i + 1) + '</span>'
+    + '<span class="av" style="background:' + p.color + '">' + esc((p.name || '友').slice(0,1)) + '</span>'
+    + '<span class="nm">' + esc(p.name) + '</span><span class="sc">' + p.score + '</span></div>').join('');
+}
+
+/* ================= 投票 ================= */
+function renderVote(){
+  const v = voteState;
+  const list = $('#voteList');
+  $('#voteTitle').textContent = v.title || '现场投票';
+  if (!v.options || !v.options.length){
+    list.innerHTML = '<div id="voteEmpty">点击下方「发起投票」开始</div>';
+    $('#voteClosed').classList.remove('on');
+    return;
+  }
+  const total = Math.max(1, v.counts.reduce((a, b) => a + b, 0));
+  const max = Math.max(1, ...v.counts);
+  list.innerHTML = v.options.map((o, i) =>
+    '<div class="vote-row' + (v.winner === i ? ' win' : '') + '">'
+    + '<span class="opt">' + esc(o) + '</span>'
+    + '<span class="track"><i style="width:' + (v.counts[i] / max * 100).toFixed(1) + '%"></i></span>'
+    + '<span class="cnt">' + v.counts[i] + ' 票 · ' + Math.round(v.counts[i] / total * 100) + '%</span>'
+    + '</div>').join('');
+  $('#voteClosed').classList.toggle('on', v.winner !== null && v.winner !== undefined && v.winner >= 0);
+}
+function finalizeVote(){
+  if (!voteState.open) return;
+  voteState.open = false;
+  let winner = -1, maxVote = -1;
+  voteState.counts.forEach((v, i) => { if (v > maxVote){ maxVote = v; winner = i; } });
+  voteState.winner = winner;
+  send({ t: 'voteClose', winner, counts: voteState.counts });
+  renderVote();
+}
+
+/* ================= 操作台 ================= */
+$$('#ctrl [data-mode]').forEach(b => b.addEventListener('click', () => {
+  send({ t: 'mode', mode: b.dataset.mode });
+  applyMode(b.dataset.mode);
+}));
+$('#btnRace').addEventListener('click', () => {
+  raceRunning = true; raceEndAt = Date.now() + 45 * 1000;
+  raceScores.clear();
+  $('#podium').classList.remove('on');
+  renderRace([]);
+  send({ t: 'raceStart', dur: 45 });
+});
+$('#btnRain').addEventListener('click', () => {
+  rainRunning = true; rainEndAt = Date.now() + 25 * 1000;
+  coinScores.clear();
+  startRainFx();
+  send({ t: 'rainStart', dur: 25 });
+});
+$('#btnVote').addEventListener('click', () => $('#voteModal').classList.add('on'));
+$('#vmCancel').addEventListener('click', () => $('#voteModal').classList.remove('on'));
+$('#vmOk').addEventListener('click', () => {
+  const title = $('#vmTitle').value.trim();
+  const opts = $('#vmOpts').value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+  if (opts.length < 2){ $('#vmOpts').placeholder = '至少 2 个选项，用逗号分隔'; return; }
+  voteState = { open:true, title, options:opts, counts:opts.map(() => 0), voters:new Map(), winner:null };
+  send({ t: 'voteOpen', title, options: opts });
+  $('#voteModal').classList.remove('on');
+  $('#vmTitle').value = ''; $('#vmOpts').value = '';
+});
+$('#btnClear').addEventListener('click', () => { $('#dmTracks').innerHTML = ''; });
+$('#fsBtn').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen();
+});
+
+/* ================= 背景星尘特效 ================= */
+const fx = $('#fx'), fg = fx.getContext('2d');
+function sizeFx(){ fx.width = innerWidth; fx.height = innerHeight; }
+sizeFx(); window.addEventListener('resize', sizeFx);
+const stars = Array.from({ length: 70 }, () => ({ x: Math.random() * innerWidth, y: Math.random() * innerHeight, r: Math.random() * 1.6 + .4, v: Math.random() * .3 + .06, tw: Math.random() * Math.PI * 2 }));
+(function fxLoop(){
+  fg.clearRect(0, 0, fx.width, fx.height);
+  stars.forEach(s => {
+    s.y -= s.v; s.tw += .03;
+    if (s.y < -4){ s.y = fx.height + 4; s.x = Math.random() * fx.width; }
+    fg.globalAlpha = .25 + Math.sin(s.tw) * .2;
+    fg.fillStyle = '#e8d9ff';
+    fg.beginPath(); fg.arc(s.x, s.y, s.r, 0, 7); fg.fill();
+  });
+  fg.globalAlpha = 1;
+  requestAnimationFrame(fxLoop);
+})();
+
+/* ================= 启动 ================= */
+// 保活：Supabase 免费项目闲置 7 天会休眠，大屏开着就保持活跃
+setInterval(() => { fetch(CONFIG.SUPABASE_URL + '/auth/v1/health').catch(() => {}); }, 4 * 60 * 1000);
+initRealtime();
+</script>
+</body>
+</html>
