@@ -532,8 +532,10 @@ function startRainFx(){
   if (rainAnim) return;
   coinsFx = [];
   rainSpawnAt = 0;
-  const loop = (ts) => {
-    if (!rainRunning && coinsFx.length === 0){ rainAnim = null; return; }
+  // setInterval 驱动，避免 rAF 被节流时金币雨失效
+  rainAnim = setInterval(() => {
+    if (!rainRunning && coinsFx.length === 0){ clearInterval(rainAnim); rainAnim = null; return; }
+    const ts = performance.now();
     rg.clearRect(0, 0, rc.width, rc.height);
     if (rainRunning && ts - rainSpawnAt > 160){
       rainSpawnAt = ts;
@@ -553,9 +555,7 @@ function startRainFx(){
       rg.textAlign = 'center'; rg.textBaseline = 'middle';
       rg.fillText('¥', c.x, c.y + 1);
     });
-    rainAnim = requestAnimationFrame(loop);
-  };
-  rainAnim = requestAnimationFrame(loop);
+  }, 33);
 }
 function stopRainFx(){ rainRunning = false; }
 function finalizeRain(){
