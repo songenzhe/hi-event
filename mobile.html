@@ -385,9 +385,11 @@ function openSheet(name){
   const titles = { dm:'弹幕祝福', race:'手速竞速', rain:'金币雨', vote:'现场投票', tip:'请作者喝杯奶茶' };
   $('#sheetTitle').textContent = titles[name];
   $('#sheet').classList.add('on');
-  if (name === 'dm') renderDm();
-  if (name === 'race') renderRace();
-  if (name === 'rain'){ renderRainShell(); if (rainRunning) startRain(); }
+  // 已打开的面板不重建：状态同步广播到达时不能把进行中的金币/竞速画布顶掉
+  if (name === 'dm' && !$('#dmText')) renderDm();
+  if (name === 'race' && !$('#tapPad')) renderRace();
+  if (name === 'rain' && !$('#rainCv')) renderRainShell();
+  if (name === 'rain' && rainRunning && !coinAnim) startRain();
   if (name === 'vote') renderVote();
   if (name === 'tip') renderTip();
 }
@@ -525,9 +527,8 @@ function startRain(){
     if (!c2){ stopRain(); return; }
     const ts = performance.now();
     if (!rainRunning && coinFx.length === 0){ stopRain(); return; }
-    if (rainRunning && ts - spawn > 260){
+    if (rainRunning && ts - spawn > 400){
       spawn = ts;
-      coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
       coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
       coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
     }
