@@ -274,7 +274,7 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
 <div id="voteModal"><div class="box">
   <h3>发起现场投票</h3>
   <label>投票标题</label>
-  <input id="vmTitle" placeholder="如：最佳节目评选" maxlength="20">
+  <input id="vmTitle" value="最佳节目评选" maxlength="20">
   <label>选项（用逗号分隔，2~6 个）</label>
   <input id="vmOpts" placeholder="如：节目一,节目二,节目三" maxlength="80">
   <div class="row-btn">
@@ -632,6 +632,17 @@ $('#fsBtn').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen();
 });
+
+/* 状态同步：每 1.5 秒广播一次当前玩法状态，手机错过单次开始广播也能自动跟上 */
+function statePayload(){
+  return {
+    t: 'state', mode,
+    raceRunning, raceLeft: raceRunning ? Math.max(0, Math.ceil((raceEndAt - Date.now()) / 1000)) : 0,
+    rainRunning, rainLeft: rainRunning ? Math.max(0, Math.ceil((rainEndAt - Date.now()) / 1000)) : 0,
+    voteOpen: voteState.open, voteTitle: voteState.title, voteOptions: voteState.options
+  };
+}
+setInterval(() => send(statePayload()), 1500);
 
 /* ================= 背景星尘特效 ================= */
 const fx = $('#fx'), fg = fx.getContext('2d');
