@@ -519,12 +519,16 @@ function startRain(){
   const cv = $('#rainCv'); if (!cv) return;
   const g = cv.getContext('2d');
   let spawn = 0;
-  const loop = (ts) => {
+  // 用 setInterval 驱动绘制：部分 WebView 会挂起 requestAnimationFrame，定时器更可靠
+  coinAnim = setInterval(() => {
     const c2 = $('#rainCv');
-    if (!c2){ coinAnim = null; return; }
-    if (!rainRunning && coinFx.length === 0){ coinAnim = null; return; }
+    if (!c2){ stopRain(); return; }
+    const ts = performance.now();
+    if (!rainRunning && coinFx.length === 0){ stopRain(); return; }
     if (rainRunning && ts - spawn > 260){
       spawn = ts;
+      coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
+      coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
       coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
     }
     g.clearRect(0, 0, c2.width, c2.height);
@@ -545,11 +549,9 @@ function startRain(){
     });
     $('#hudCoins').textContent = '金币 ' + coins;
     $('#hudTime').textContent = rainRunning ? Math.max(0, Math.ceil((rainEndAt - Date.now()) / 1000)) + 's' : '结束';
-    coinAnim = requestAnimationFrame(loop);
-  };
-  coinAnim = requestAnimationFrame(loop);
+  }, 33);
 }
-function stopRain(){ if (coinAnim){ cancelAnimationFrame(coinAnim); coinAnim = null; } }
+function stopRain(){ if (coinAnim){ clearInterval(coinAnim); coinAnim = null; } }
 function catchCoin(e){
   if (!rainRunning) return;
   const cv = $('#rainCv');
