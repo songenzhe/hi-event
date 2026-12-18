@@ -430,7 +430,10 @@ function buildQR(){
   }
   $('#qrFail').textContent = '二维码加载失败，请输入下方网址进入';
 }
-function setOnline(){ $('#onlineNum').innerHTML = onlineN + '<small> 人在线</small>'; }
+function setOnline(){
+  $('#onlineNum').innerHTML = onlineN + '<small> 人在线</small>';
+  $('#joinCount').innerHTML = onlineN + ' <small>位伙伴已入场</small>';
+}
 function renderAvatarSea(list){
   const sea = $('#avatarSea'); sea.innerHTML = '';
   list.slice(0, 26).forEach((p, i) => {
