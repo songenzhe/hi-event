@@ -204,6 +204,8 @@ let mode = 'welcome';
 let raceRunning = false, rainRunning = false, voteOpen = false;
 let vote = { title:'', options:[], counts:[], myIdx:null };
 let raceScore = 0, raceRank = 0, raceTotal = 1;
+let raceEndAt = 0, rainEndAt = 0;
+let raceAuto = false, rainAuto = false, voteAuto = false;
 let coins = 0;
 let sheet = null;
 const othersRace = new Map();   // id -> {name,color,score}
@@ -242,6 +244,7 @@ function handle(m){
       renderCards(); break;
     case 'raceStart':
       raceRunning = true; raceScore = 0; othersRace.clear(); raceRank = 0;
+      raceEndAt = Date.now() + (m.dur || 45) * 1000;
       if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
       openSheet('race'); renderRace();
       break;
@@ -259,6 +262,7 @@ function handle(m){
       break;
     case 'rainStart':
       rainRunning = true; coins = 0; othersCoin.clear();
+      rainEndAt = Date.now() + (m.dur || 25) * 1000;
       if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
       openSheet('rain'); startRain();
       break;
@@ -274,6 +278,25 @@ function handle(m){
       if (sheet === 'rain') toast('金币雨结束，共抢到 ' + coins + ' 枚');
       break;
     case 'coinMe': break;
+    case 'state': {
+      // 大屏每 1.5 秒广播一次状态，手机错过单次开始广播也能自动跟上
+      mode = m.mode;
+      raceRunning = !!m.raceRunning; rainRunning = !!m.rainRunning; voteOpen = !!m.voteOpen;
+      if (raceRunning) raceEndAt = Date.now() + (m.raceLeft || 0) * 1000;
+      if (rainRunning) rainEndAt = Date.now() + (m.rainLeft || 0) * 1000;
+      if (rainRunning && !rainAuto){ rainAuto = true; openSheet('rain'); if (!coinAnim) startRain(); }
+      if (!rainRunning) rainAuto = false;
+      if (raceRunning && !raceAuto){ raceAuto = true; openSheet('race'); }
+      if (!raceRunning) raceAuto = false;
+      if (voteOpen && !voteAuto){
+        if (vote.options.length === 0){
+          vote = { title: m.voteTitle || '', options: m.voteOptions || [], counts: (m.voteOptions || []).map(() => 0), myIdx: null };
+        }
+        voteAuto = true; openSheet('vote');
+      }
+      if (!voteOpen) voteAuto = false;
+      renderCards(); break;
+    }
     case 'voteOpen':
       voteOpen = true;
       vote = { title:m.title, options:m.options, counts:m.options.map(() => 0), myIdx:null };
