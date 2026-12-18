@@ -345,6 +345,7 @@ function handle(m){
       renderRace([]);
       break;
     case 'race': {
+      if (!raceRunning) break;
       const e = raceScores.get(m.id) || { name: m.name || '玩家', color: m.color || '#999', score: 0 };
       e.score += m.n;
       raceScores.set(m.id, e);
@@ -367,6 +368,7 @@ function handle(m){
       showPodium(m.podium || [], '抢币高手');
       break;
     case 'coin': {
+      if (!rainRunning) break;
       const e = coinScores.get(m.id) || { name: m.name || '玩家', color: m.color || '#999', score: 0 };
       e.score += m.n;
       coinScores.set(m.id, e);
@@ -633,7 +635,7 @@ $('#fsBtn').addEventListener('click', () => {
   else document.documentElement.requestFullscreen();
 });
 
-/* 状态同步：每 1.5 秒广播一次当前玩法状态，手机错过单次开始广播也能自动跟上 */
+/* 状态同步：状态变化立刻广播；活跃玩法期间每 10 秒心跳；空闲不广播（省消息额度） */
 function statePayload(){
   return {
     t: 'state', mode,
@@ -642,7 +644,17 @@ function statePayload(){
     voteOpen: voteState.open, voteTitle: voteState.title, voteOptions: voteState.options
   };
 }
-setInterval(() => send(statePayload()), 1500);
+let lastFlags = '', lastHeartbeat = 0;
+setInterval(() => {
+  const flags = [mode, raceRunning, rainRunning, voteState.open].join('|');
+  const now = Date.now();
+  const active = raceRunning || rainRunning || voteState.open;
+  if (flags !== lastFlags || (active && now - lastHeartbeat > 10000)){
+    lastFlags = flags;
+    lastHeartbeat = now;
+    send(statePayload());
+  }
+}, 1500);
 
 /* ================= 背景星尘特效 ================= */
 const fx = $('#fx'), fg = fx.getContext('2d');
