@@ -54,6 +54,13 @@ input{font:inherit}
 .mcard.hot{border-color:var(--gold); box-shadow:0 0 18px rgba(255,209,102,.18)}
 .mcard.hot .mc-tag{color:#2a1503; background:linear-gradient(135deg,var(--gold),var(--gold2)); border-color:transparent; font-weight:700}
 
+/* 打赏悬浮按钮 */
+#tipBtn{position:fixed; right:14px; bottom:14px; width:46px; height:46px; border-radius:50%;
+  background:linear-gradient(135deg,var(--gold),var(--gold2)); color:#2a1503; font-weight:800; font-size:15px;
+  display:flex; align-items:center; justify-content:center; box-shadow:0 4px 16px rgba(0,0,0,.45);
+  z-index:25; opacity:.92; transition:transform .1s}
+#tipBtn:active{transform:scale(.9)}
+
 /* 抽层 */
 #sheet{position:fixed; inset:0; z-index:30; display:none; flex-direction:column; background:rgba(10,5,20,.92); backdrop-filter:blur(10px)}
 #sheet.on{display:flex}
@@ -163,6 +170,7 @@ input{font:inherit}
       <span class="mc-tag" id="tag-vote">等待开启</span>
     </div>
   </div>
+  <button id="tipBtn">赏</button>
 </div>
 
 <!-- 抽层 -->
@@ -367,14 +375,8 @@ function renderCards(){
 }
 $$('#mBody .mcard').forEach(c => c.addEventListener('click', () => openSheet(c.id.replace('card-', ''))));
 
-/* 彩蛋入口：连点头部 3 次打开赞赏面板（普通用户不可见） */
-let tipTaps = 0, tipTimer = null;
-$('#mHead').addEventListener('click', () => {
-  tipTaps++;
-  clearTimeout(tipTimer);
-  tipTimer = setTimeout(() => { tipTaps = 0; }, 1200);
-  if (tipTaps >= 3){ tipTaps = 0; openSheet('tip'); }
-});
+/* 打赏按钮（右下角悬浮） */
+$('#tipBtn').addEventListener('click', () => openSheet('tip'));
 
 /* ================= 抽层 ================= */
 $('#sheetBack').addEventListener('click', closeSheet);
