@@ -205,6 +205,7 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
         <div class="qr-step">第二步 输入<b>昵称</b>，一键加入现场</div>
         <div class="qr-step">第三步 弹幕、竞速、金币雨、投票 <b>全员开玩</b></div>
         <div id="joinCount">0 <small>位伙伴已入场</small></div>
+        <div id="codeLine" style="color:var(--gold); font-size:min(2vw,20px); margin-top:12px">今日入场口令：<b>8888</b></div>
         <div class="qr-hint" id="joinUrl"></div>
       </div>
     </div>
@@ -265,6 +266,10 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
     <button class="cbtn act" id="btnVote">发起投票</button>
   </div>
   <div class="grp">
+    <span class="grp-label">口令</span>
+    <input id="roomCodeInput" value="8888" maxlength="6" style="width:96px; background:rgba(255,255,255,.08); border:1px solid var(--line); color:var(--gold); border-radius:10px; padding:9px 10px; font-size:14px; text-align:center">
+  </div>
+  <div class="grp">
     <button class="cbtn danger" id="btnClear">清空弹幕</button>
   </div>
   <div id="ctrlHint">此操作栏仅投影操作员使用 · 可按 F11 隐藏系统任务栏</div>
@@ -304,6 +309,7 @@ let raceEndAt = 0, raceRunning = false;
 let rainEndAt = 0, rainRunning = false;
 let voteState = { open:false, title:'', options:[], counts:[], winner:null };
 let mode = 'welcome';
+let roomCode = '8888';
 
 /* ================= Supabase 实时通道 ================= */
 let sb = null, ch = null;
@@ -335,6 +341,8 @@ function send(o){ if (ch && ch.state === 'joined') ch.send({ type: 'broadcast', 
 /* ================= 消息处理 ================= */
 let raceRenderDirty = false;
 function handle(m){
+  // 口令门禁：口令不符的消息一律丢弃（防止外人伪造玩法/刷弹幕）
+  if (m.code !== roomCode) return;
   switch(m.t){
     case 'mode': applyMode(m.mode); break;
     case 'dm': if (mode === 'danmaku') pushDanmaku(m); break;
@@ -498,7 +506,7 @@ function finalizeRace(){
   if (!raceRunning) return;
   raceRunning = false;
   const podium = raceList().slice(0, 3);
-  send({ t: 'raceEnd', podium });
+  send({ t: 'raceEnd', podium, code: roomCode });
   renderRace(raceList());
   showPodium(podium, '手速竞速');
 }
@@ -551,7 +559,7 @@ function finalizeRain(){
   if (!rainRunning) return;
   rainRunning = false;
   const podium = rainList().slice(0, 3);
-  send({ t: 'rainEnd', podium });
+  send({ t: 'rainEnd', podium, code: roomCode });
   renderRainRank(rainList());
   showPodium(podium, '抢币高手');
 }
@@ -596,13 +604,13 @@ function finalizeVote(){
   let winner = -1, maxVote = -1;
   voteState.counts.forEach((v, i) => { if (v > maxVote){ maxVote = v; winner = i; } });
   voteState.winner = winner;
-  send({ t: 'voteClose', winner, counts: voteState.counts });
+  send({ t: 'voteClose', winner, counts: voteState.counts, code: roomCode });
   renderVote();
 }
 
 /* ================= 操作台 ================= */
 $$('#ctrl [data-mode]').forEach(b => b.addEventListener('click', () => {
-  send({ t: 'mode', mode: b.dataset.mode });
+  send({ t: 'mode', mode: b.dataset.mode, code: roomCode });
   applyMode(b.dataset.mode);
 }));
 $('#btnRace').addEventListener('click', () => {
@@ -610,13 +618,13 @@ $('#btnRace').addEventListener('click', () => {
   raceScores.clear();
   $('#podium').classList.remove('on');
   renderRace([]);
-  send({ t: 'raceStart', dur: 45 });
+  send({ t: 'raceStart', dur: 45, code: roomCode });
 });
 $('#btnRain').addEventListener('click', () => {
   rainRunning = true; rainEndAt = Date.now() + 25 * 1000;
   coinScores.clear();
   startRainFx();
-  send({ t: 'rainStart', dur: 25 });
+  send({ t: 'rainStart', dur: 25, code: roomCode });
 });
 $('#btnVote').addEventListener('click', () => $('#voteModal').classList.add('on'));
 $('#vmCancel').addEventListener('click', () => $('#voteModal').classList.remove('on'));
@@ -625,7 +633,7 @@ $('#vmOk').addEventListener('click', () => {
   const opts = $('#vmOpts').value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
   if (opts.length < 2){ $('#vmOpts').placeholder = '至少 2 个选项，用逗号分隔'; return; }
   voteState = { open:true, title, options:opts, counts:opts.map(() => 0), voters:new Map(), winner:null };
-  send({ t: 'voteOpen', title, options: opts });
+  send({ t: 'voteOpen', title, options: opts, code: roomCode });
   $('#voteModal').classList.remove('on');
   $('#vmTitle').value = ''; $('#vmOpts').value = '';
 });
@@ -638,7 +646,7 @@ $('#fsBtn').addEventListener('click', () => {
 /* 状态同步：状态变化立刻广播；活跃玩法期间每 10 秒心跳；空闲不广播（省消息额度） */
 function statePayload(){
   return {
-    t: 'state', mode,
+    t: 'state', mode, code: roomCode,
     raceRunning, raceLeft: raceRunning ? Math.max(0, Math.ceil((raceEndAt - Date.now()) / 1000)) : 0,
     rainRunning, rainLeft: rainRunning ? Math.max(0, Math.ceil((rainEndAt - Date.now()) / 1000)) : 0,
     voteOpen: voteState.open, voteTitle: voteState.title, voteOptions: voteState.options
@@ -655,6 +663,13 @@ setInterval(() => {
     send(statePayload());
   }
 }, 1500);
+
+/* 入场口令：大屏操作栏可改，欢迎墙实时显示 */
+$('#roomCodeInput').addEventListener('input', () => {
+  roomCode = ($('#roomCodeInput').value.trim() || '8888').replace(/[<>&"']/g, '').slice(0, 6);
+  $('#codeLine').innerHTML = '今日入场口令：<b>' + esc(roomCode) + '</b>';
+  send(statePayload());
+});
 
 /* ================= 背景星尘特效 ================= */
 const fx = $('#fx'), fg = fx.getContext('2d');
