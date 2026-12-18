@@ -185,7 +185,9 @@ input{font:inherit}
 const CONFIG = {
   SUPABASE_URL: 'https://hfpcxjljixhcvzuootxz.supabase.co',
   ANON_KEY: 'sb_publishable_uZAz9fheq1efhVvG432h7A_boFEL7Kk',
-  CHANNEL: 'hi-event-live'
+  CHANNEL: 'hi-event-live',
+  TIP_WECHAT: 'https://songenzhe.github.io/hi-event/images/tip-wechat.jpg',
+  TIP_ALIPAY: ''
 };
 const COLORS = ['#22e07c','#5ea2ff','#ffb35c','#ff8fab','#b58cff','#4ad9c9','#ff7b54','#7bd44a','#f5d34e','#6ee7f9'];
 
@@ -365,17 +367,27 @@ function renderCards(){
 }
 $$('#mBody .mcard').forEach(c => c.addEventListener('click', () => openSheet(c.id.replace('card-', ''))));
 
+/* 彩蛋入口：连点头部 3 次打开赞赏面板（普通用户不可见） */
+let tipTaps = 0, tipTimer = null;
+$('#mHead').addEventListener('click', () => {
+  tipTaps++;
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => { tipTaps = 0; }, 1200);
+  if (tipTaps >= 3){ tipTaps = 0; openSheet('tip'); }
+});
+
 /* ================= 抽层 ================= */
 $('#sheetBack').addEventListener('click', closeSheet);
 function openSheet(name){
   sheet = name;
-  const titles = { dm:'弹幕祝福', race:'手速竞速', rain:'金币雨', vote:'现场投票' };
+  const titles = { dm:'弹幕祝福', race:'手速竞速', rain:'金币雨', vote:'现场投票', tip:'请作者喝杯奶茶' };
   $('#sheetTitle').textContent = titles[name];
   $('#sheet').classList.add('on');
   if (name === 'dm') renderDm();
   if (name === 'race') renderRace();
   if (name === 'rain'){ renderRainShell(); if (rainRunning) startRain(); }
   if (name === 'vote') renderVote();
+  if (name === 'tip') renderTip();
 }
 function closeSheet(){
   sheet = null;
@@ -578,6 +590,20 @@ function renderVote(){
     renderVote();
     toast('投票成功');
   }));
+}
+
+/* ================= 赞赏（彩蛋） ================= */
+function renderTip(){
+  $('#sheetHint').textContent = '长按二维码识别';
+  const img = (u) => u
+    ? '<div style="text-align:center; margin-bottom:6px"><img src="' + u + '" style="width:210px; height:210px; object-fit:contain; background:#fff; border-radius:12px; -webkit-touch-callout:default" alt="二维码"></div>'
+    : '<div style="color:var(--muted); text-align:center; padding:14px 0; font-size:13px">作者还没放这个码</div>';
+  $('#sheetBody').innerHTML =
+    '<div style="text-align:center; font-size:14px; margin:6px 0 16px">觉得这套系统好玩的话，请作者喝杯奶茶</div>'
+    + '<div class="dm-item" style="text-align:center"><b>微信</b> · 长按图片识别二维码</div>'
+    + img(CONFIG.TIP_WECHAT)
+    + '<div class="dm-item" style="text-align:center; margin-top:14px"><b>支付宝</b> · 长按保存图片，再用支付宝扫一扫</div>'
+    + img(CONFIG.TIP_ALIPAY);
 }
 
 /* ================= 保活 ================= */
