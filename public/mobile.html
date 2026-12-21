@@ -54,6 +54,13 @@ input{font:inherit}
 .mcard.hot{border-color:var(--gold); box-shadow:0 0 18px rgba(255,209,102,.18)}
 .mcard.hot .mc-tag{color:#2a1503; background:linear-gradient(135deg,var(--gold),var(--gold2)); border-color:transparent; font-weight:700}
 
+/* 打赏悬浮按钮 */
+#tipBtn{position:fixed; right:14px; bottom:14px; width:46px; height:46px; border-radius:50%;
+  background:linear-gradient(135deg,var(--gold),var(--gold2)); color:#2a1503; font-weight:800; font-size:15px;
+  display:flex; align-items:center; justify-content:center; box-shadow:0 4px 16px rgba(0,0,0,.45);
+  z-index:25; opacity:.92; transition:transform .1s}
+#tipBtn:active{transform:scale(.9)}
+
 /* 抽层 */
 #sheet{position:fixed; inset:0; z-index:30; display:none; flex-direction:column; background:rgba(10,5,20,.92); backdrop-filter:blur(10px)}
 #sheet.on{display:flex}
@@ -102,7 +109,6 @@ input{font:inherit}
 .vote-opt .vo-p{margin-left:auto; color:var(--gold); font-weight:800; font-variant-numeric:tabular-nums}
 .vote-opt.my{border-color:var(--gold); background:rgba(255,209,102,.1)}
 .vote-opt:disabled{opacity:.75}
-.vote-opt .bar{position:relative}
 #voteWait{color:var(--muted); text-align:center; padding:26px 8px; font-size:14px}
 
 /* toast */
@@ -119,6 +125,7 @@ input{font:inherit}
   <div id="joinLogo">嗨现场</div>
   <div id="joinSub">输入昵称 · 一键加入现场互动</div>
   <input id="nameInput" maxlength="8" placeholder="你的昵称（最多8个字）">
+  <input id="codeInput" maxlength="6" placeholder="现场口令（问主持人）" style="margin-top:12px">
   <button id="joinBtn">加入现场</button>
   <div id="joinTip">加入后即可参与：弹幕祝福 / 手速竞速 / 金币雨 / 现场投票</div>
 </div>
@@ -163,6 +170,7 @@ input{font:inherit}
       <span class="mc-tag" id="tag-vote">等待开启</span>
     </div>
   </div>
+  <button id="tipBtn">赏</button>
 </div>
 
 <!-- 抽层 -->
@@ -179,7 +187,19 @@ input{font:inherit}
 
 <div id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>if (typeof supabase === 'undefined') document.write('<script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"><\/script>');</script>
 <script>
+/* ================= 配置 ================= */
+const CONFIG = {
+  SUPABASE_URL: 'https://hfpcxjljixhcvzuootxz.supabase.co',
+  ANON_KEY: 'sb_publishable_uZAz9fheq1efhVvG432h7A_boFEL7Kk',
+  CHANNEL: 'hi-event-live',
+  TIP_WECHAT: 'https://songenzhe.github.io/hi-event/images/tip-wechat.jpg',
+  TIP_ALIPAY: ''
+};
+const COLORS = ['#22e07c','#5ea2ff','#ffb35c','#ff8fab','#b58cff','#4ad9c9','#ff7b54','#7bd44a','#f5d34e','#6ee7f9'];
+
 /* ================= 工具 ================= */
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
@@ -191,91 +211,160 @@ function toast(msg, warn){
 }
 
 /* ================= 状态 ================= */
-let ws = null;
 let me = null;              // {id,name,color}
 let mode = 'welcome';
 let raceRunning = false, rainRunning = false, voteOpen = false;
 let vote = { title:'', options:[], counts:[], myIdx:null };
-let raceScore = 0, raceRank = 0, raceTotal = 0;
+let raceScore = 0, raceRank = 0, raceTotal = 1;
+let raceEndAt = 0, rainEndAt = 0;
+let raceAuto = false, rainAuto = false, voteAuto = false;
 let coins = 0;
-let sheet = null;           // 'dm' | 'race' | 'rain' | 'vote' | null
-let raceTickList = [];
+let sheet = null;
+const othersRace = new Map();   // id -> {name,color,score}
+const othersCoin = new Map();   // id -> {name,color,score}
 
-/* ================= 连接 ================= */
-function connect(){
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
-  ws.onopen = () => {
-    $('#connTag').textContent = '已连接'; $('#connTag').classList.add('ok');
-    const saved = localStorage.getItem('hi.me');
-    ws.send(JSON.stringify({ t:'hello', role:'mobile', resume: saved ? JSON.parse(saved).id : null }));
-  };
-  ws.onclose = () => { $('#connTag').textContent = '重连中'; $('#connTag').classList.remove('ok'); setTimeout(connect, 1500); };
-  ws.onerror = () => { try { ws.close(); } catch(e){} };
-  ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } handle(m); };
+/* ================= Supabase 实时通道 ================= */
+let sb = null, ch = null;
+let retryDelay = 2000, retryTimer = null, netHinted = false;
+function sbReady(){ return typeof supabase !== 'undefined'; }
+function createChannel(){
+  ch = sb.channel(CONFIG.CHANNEL, {
+    config: { broadcast: { self: false }, presence: { key: me.id } }
+  });
+  ch.on('broadcast', { event: 'ev' }, ({ payload }) => { try { handle(payload); } catch(e){} })
+    .on('presence', { event: 'sync' }, () => {})
+    .subscribe(status => {
+      const ok = status === 'SUBSCRIBED';
+      $('#connTag').textContent = ok ? '已连接' : '重连中';
+      $('#connTag').classList.toggle('ok', ok);
+      clearTimeout(retryTimer);
+      if (ok){
+        retryDelay = 2000; netHinted = false;
+        ch.track({ id: me.id, name: me.name, color: me.color });
+        return;
+      }
+      // 断线自愈：supabase-js 内部重试几次就放弃，这里退避重订阅，绝不卡死在"连接中"
+      retryTimer = setTimeout(() => { try { sb.removeChannel(ch); } catch(e){} createChannel(); }, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 15000);
+      if (!netHinted){
+        netHinted = true;
+        toast('连接有点慢，正在自动重连；一直连不上就切换 WiFi / 手机流量', true);
+      }
+    });
 }
+function initRealtime(){
+  if (!sbReady()){
+    $('#connTag').textContent = '加载失败';
+    toast('页面组件加载失败，请检查网络后刷新重试', true);
+    return;
+  }
+  // 复用提前建好的客户端，避免重复开连接
+  if (!sb){
+    sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.ANON_KEY, {
+      realtime: { params: { eventsPerSecond: 30 } }
+    });
+  }
+  createChannel();
+}
+function send(o){ if (ch && ch.state === 'joined') ch.send({ type: 'broadcast', event: 'ev', payload: o }); }
 
+/* ================= 消息处理 ================= */
 function handle(m){
+  // 主持人改口令：已入场的手机跟随更新（这条消息绕过口令门禁，防止改口令后老手机被静默踢出局）
+  if (me && m.t === 'codeChange' && m.code){
+    me.code = m.code;
+    try { localStorage.setItem('hi.me', JSON.stringify(me)); } catch(e){}
+    toast('入场口令已更新，继续玩～');
+    return;
+  }
+  // 口令门禁：口令不符一律忽略（口令输错的手机将看不到任何玩法消息，重进输对即可）
+  if (!me || m.code !== me.code) return;
   switch(m.t){
-    case 'init':
-      mode = m.mode || 'welcome';
-      raceRunning = !!m.raceRunning; rainRunning = !!m.rainRunning;
-      if (m.vote){ voteOpen = m.vote.open; vote = { ...m.vote, myIdx: null }; }
-      renderCards(); break;
-    case 'joined':
-      me = { id:m.id, name:m.name, color:m.color };
-      localStorage.setItem('hi.me', JSON.stringify(me));
-      enterApp(); break;
     case 'mode':
-      mode = m.mode; raceRunning = m.raceRunning; rainRunning = m.rainRunning;
-      if (m.mode === 'race' && !raceRunning) raceScore = 0;
-      if (m.mode === 'rain' && !rainRunning) coins = 0;
-      renderCards();
-      if (m.raceRunning) openSheet('race');
-      else if (m.rainRunning) openSheet('rain');
-      else if (m.voteOpen) openSheet('vote');
-      break;
+      mode = m.mode;
+      raceRunning = !!m.raceRunning; rainRunning = !!m.rainRunning; voteOpen = !!m.voteOpen;
+      if (m.raceRunning && sheet !== 'race') openSheet('race');
+      else if (m.rainRunning && sheet !== 'rain') openSheet('rain');
+      else if (m.voteOpen && sheet !== 'vote') openSheet('vote');
+      renderCards(); break;
     case 'raceStart':
-      raceRunning = true; raceScore = 0; raceTickList = [];
+      raceRunning = true; raceScore = 0; othersRace.clear(); raceRank = 0;
+      raceEndAt = Date.now() + (m.dur || 45) * 1000;
       if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
       openSheet('race'); renderRace();
       break;
-    case 'raceTick':
-      raceTickList = m.list || [];
-      raceRank = raceTickList.findIndex(p => p.id === (me && me.id)) + 1;
-      raceTotal = raceTickList.length;
-      renderRace(); break;
-    case 'raceMe':
-      raceScore = m.score; renderRace(); break;
+    case 'race': {
+      const e = othersRace.get(m.id) || { name: m.name || '玩家', color: m.color || '#999', score: 0 };
+      e.score += m.n;
+      othersRace.set(m.id, e);
+      computeRank(); renderRaceNums();
+      break;
+    }
     case 'raceEnd':
-      raceRunning = false; renderRace();
+      raceRunning = false;
+      renderCards();
       if (sheet === 'race') toast('竞速结束，看看大屏领奖台！');
       break;
     case 'rainStart':
-      rainRunning = true; coins = 0;
+      rainRunning = true; coins = 0; othersCoin.clear();
+      rainEndAt = Date.now() + (m.dur || 25) * 1000;
       if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
       openSheet('rain'); startRain();
       break;
+    case 'coin': {
+      const e = othersCoin.get(m.id) || { name: m.name || '玩家', color: m.color || '#999', score: 0 };
+      e.score += m.n;
+      othersCoin.set(m.id, e);
+      break;
+    }
     case 'rainEnd':
-      rainRunning = false; stopRain();
+      rainRunning = false;
+      renderCards();
       if (sheet === 'rain') toast('金币雨结束，共抢到 ' + coins + ' 枚');
       break;
-    case 'coinMe':
-      coins = m.coins; coinCaught = m.coins; break;
+    case 'coinMe': break;
+    case 'state': {
+      // 大屏每 1.5 秒广播一次状态，手机错过单次开始广播也能自动跟上
+      mode = m.mode;
+      raceRunning = !!m.raceRunning; rainRunning = !!m.rainRunning; voteOpen = !!m.voteOpen;
+      if (raceRunning) raceEndAt = Date.now() + (m.raceLeft || 0) * 1000;
+      if (rainRunning) rainEndAt = Date.now() + (m.rainLeft || 0) * 1000;
+      if (rainRunning && !rainAuto){ rainAuto = true; openSheet('rain'); if (!coinAnim) startRain(); }
+      if (!rainRunning) rainAuto = false;
+      if (raceRunning && !raceAuto){ raceAuto = true; openSheet('race'); }
+      if (!raceRunning) raceAuto = false;
+      if (voteOpen && !voteAuto){
+        if (vote.options.length === 0){
+          vote = { title: m.voteTitle || '', options: m.voteOptions || [], counts: (m.voteOptions || []).map(() => 0), myIdx: null };
+        }
+        voteAuto = true; openSheet('vote');
+      }
+      if (!voteOpen) voteAuto = false;
+      renderCards(); break;
+    }
     case 'voteOpen':
-      voteOpen = true; vote = { title:m.title, options:m.options, counts:m.options.map(() => 0), myIdx:null };
+      voteOpen = true;
+      vote = { title:m.title, options:m.options, counts:m.options.map(() => 0), myIdx:null };
       renderCards(); openSheet('vote'); break;
-    case 'voteTick':
-      vote.counts = m.counts; renderVote(); break;
-    case 'voteOk':
-      vote.myIdx = m.idx; renderVote(); toast('投票成功'); break;
-    case 'votedAlready':
-      toast('你已经投过票啦', true); break;
+    case 'vote': {
+      if (!voteOpen || m.voter === (me && me.id)) break;
+      if (!(m.idx >= 0 && m.idx < vote.counts.length)) break;
+      vote.counts[m.idx]++;
+      renderVote(); break;
+    }
     case 'voteClose':
-      voteOpen = false; vote.counts = m.counts; renderVote(); renderCards();
+      voteOpen = false;
+      vote.counts = m.counts || vote.counts;
+      if (vote.myIdx === null && m.winner != null) { /* 未投也显示结果 */ }
+      renderVote(); renderCards();
       toast('投票已截止'); break;
-    case 'dmSlow':
-      toast('发太快啦，休息 1 秒再发', true); break;
   }
+}
+function computeRank(){
+  let better = 0;
+  othersRace.forEach(e => { if (e.score > raceScore) better++; });
+  raceRank = better + 1;
+  raceTotal = othersRace.size + 1;
 }
 
 /* ================= 加入 ================= */
@@ -284,7 +373,18 @@ $('#nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') doJoin
 function doJoin(){
   const name = $('#nameInput').value.trim();
   if (!name){ toast('先给自己起个响亮的昵称吧', true); return; }
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'join', name }));
+  const code = $('#codeInput').value.trim().replace(/[<>&"']/g, '').slice(0, 6);
+  if (!code){ toast('请输入主持人说的现场口令', true); return; }
+  const saved = localStorage.getItem('hi.me');
+  const id = saved ? (JSON.parse(saved).id || null) : null;
+  me = {
+    id: id || ('p' + Date.now().toString(36) + Math.floor(Math.random() * 999)),
+    name: name.replace(/[<>&"']/g, '').slice(0, 8) || '玩家',
+    color: COLORS[Math.floor(Math.random() * COLORS.length)],
+    code
+  };
+  localStorage.setItem('hi.me', JSON.stringify(me));
+  enterApp();
 }
 function enterApp(){
   $('#joinView').classList.remove('on');
@@ -294,7 +394,18 @@ function enterApp(){
   $('#mName').textContent = me.name;
   $('#mStatus').textContent = '已加入现场';
   renderCards();
+  pushGuard();       // 加入后开启返回键护栏
+  initRealtime();
 }
+
+/* ================= 返回键护栏 =================
+ * 手机系统返回键不再退出网页：
+ * 在玩法面板时按返回 = 收起面板回到首页；在首页时按返回 = 留在首页 */
+function pushGuard(){ try { history.pushState({ hiGuard: Date.now() }, '', location.href); } catch(e){} }
+window.addEventListener('popstate', () => {
+  if (sheet) closeSheet();
+  pushGuard();       // 补回一层护栏，继续按返回也不会退出
+});
 
 /* ================= 卡片 ================= */
 function renderCards(){
@@ -306,17 +417,23 @@ function renderCards(){
 }
 $$('#mBody .mcard').forEach(c => c.addEventListener('click', () => openSheet(c.id.replace('card-', ''))));
 
+/* 打赏按钮（右下角悬浮） */
+$('#tipBtn').addEventListener('click', () => openSheet('tip'));
+
 /* ================= 抽层 ================= */
 $('#sheetBack').addEventListener('click', closeSheet);
 function openSheet(name){
   sheet = name;
-  const titles = { dm:'弹幕祝福', race:'手速竞速', rain:'金币雨', vote:'现场投票' };
+  const titles = { dm:'弹幕祝福', race:'手速竞速', rain:'金币雨', vote:'现场投票', tip:'请作者喝杯奶茶' };
   $('#sheetTitle').textContent = titles[name];
   $('#sheet').classList.add('on');
-  if (name === 'dm') renderDm();
-  if (name === 'race'){ renderRace(); }
-  if (name === 'rain'){ renderRainShell(); if (rainRunning) startRain(); }
+  // 已打开的面板不重建：状态同步广播到达时不能把进行中的金币/竞速画布顶掉
+  if (name === 'dm' && !$('#dmText')) renderDm();
+  if (name === 'race' && !$('#tapPad')) renderRace();
+  if (name === 'rain' && !$('#rainCv')) renderRainShell();
+  if (name === 'rain' && rainRunning && !coinAnim) startRain();
   if (name === 'vote') renderVote();
+  if (name === 'tip') renderTip();
 }
 function closeSheet(){
   sheet = null;
@@ -339,11 +456,11 @@ function sendDm(){
   if (dmCd){ toast('发太快啦，稍等一下', true); return; }
   const text = $('#dmText').value.trim();
   if (!text){ toast('写点什么再发吧', true); return; }
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'dm', text }));
+  send({ t:'dm', name: me.name, color: me.color, text, code: me.code });
   const list = $('#dmList');
   const div = document.createElement('div');
   div.className = 'dm-item';
-  div.innerHTML = '<b>' + esc(me ? me.name : '') + '</b>' + esc(text);
+  div.innerHTML = '<b>' + esc(me.name) + '</b>' + esc(text);
   list.prepend(div);
   while (list.children.length > 8) list.lastChild.remove();
   $('#dmText').value = '';
@@ -361,38 +478,37 @@ let tapCount = 0, shakeCount = 0, flushTimer = null, shakeOn = false;
 function renderRace(){
   $('#sheetHint').textContent = '点按钮或摇手机';
   const waiting = !raceRunning;
-  const rankTxt = raceRank > 0 ? ('第 ' + raceRank + ' 名 / ' + Math.max(raceTotal, raceRank)) : '未上榜';
   $('#sheetBody').innerHTML =
     (waiting ? '<div id="raceWait">竞速还没开始。<br>大屏点「开始竞速」后，这里会自动开跑！</div>' : '')
     + '<button id="shakeBtn">开启摇一摇（iPhone 需点此授权）</button>'
     + '<div id="tapPad"><div class="tp-big">狂 点</div><div class="tp-small">点得越快，跑得越快</div></div>'
     + '<div id="raceMy">'
     + '<div class="race-stat"><div class="v" id="myScore">' + raceScore + '</div><div class="k">我的点数</div></div>'
-    + '<div class="race-stat"><div class="v">' + (waiting ? '--' : rankTxt) + '</div><div class="k">实时排名</div></div>'
+    + '<div class="race-stat"><div class="v" id="myRank">--</div><div class="k">实时排名</div></div>'
     + '</div>'
     + '<div style="color:var(--muted);font-size:12px;margin-top:12px;text-align:center">提示：摇一摇可选，点按钮一样能拿第一</div>';
   const pad = $('#tapPad');
-  pad.addEventListener('pointerdown', e => { e.preventDefault(); tapCount++; });
+  pad.addEventListener('pointerdown', e => { e.preventDefault(); if (raceRunning) tapCount++; });
   $('#shakeBtn').addEventListener('click', enableShake);
   if (!flushTimer){
     flushTimer = setInterval(() => {
       const n = tapCount + shakeCount;
       tapCount = 0; shakeCount = 0;
-      if (n > 0 && raceRunning && ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'race', n }));
-    }, 300);
+      if (n > 0 && raceRunning){
+        raceScore += n;
+        send({ t:'race', n, id: me.id, name: me.name, color: me.color, code: me.code });
+      }
+    }, 900);
   }
   renderRaceNums();
 }
 function renderRaceNums(){
   const el = $('#myScore');
   if (el) el.textContent = raceScore;
-  // 更新排名文字
-  const stats = document.querySelectorAll('.race-stat .v');
-  if (stats[1] && raceRunning){
-    stats[1].textContent = raceRank > 0 ? ('第 ' + raceRank + ' 名 / ' + Math.max(raceTotal, raceRank)) : '未上榜';
-  }
+  const rk = $('#myRank');
+  if (rk) rk.textContent = raceRunning ? ('第 ' + raceRank + ' 名 / ' + raceTotal) : '--';
 }
-setInterval(() => { if (sheet === 'race') renderRaceNums(); }, 300);
+setInterval(() => { if (sheet === 'race') renderRaceNums(); }, 400);
 function enableShake(){
   const btn = $('#shakeBtn');
   const start = () => {
@@ -417,7 +533,7 @@ function enableShake(){
 }
 
 /* ================= 金币雨（手机端） ================= */
-let rainTimerId = null, coinCaught = 0, coinFx = [], coinAnim = null;
+let coinTimerId = null, coinCaught = 0, coinFx = [], coinAnim = null;
 function renderRainShell(){
   $('#sheetHint').textContent = rainRunning ? '点击金币抓取' : '等待开始';
   $('#sheetBody').innerHTML =
@@ -426,6 +542,14 @@ function renderRainShell(){
     + '<div style="color:var(--muted);font-size:12px;margin-top:10px;text-align:center">金币雨开始后，点到的每一枚都算你的</div>';
   sizeRainCv();
   $('#rainCv').addEventListener('pointerdown', catchCoin);
+  if (!coinTimerId){
+    coinTimerId = setInterval(() => {
+      if (coinCaught > 0 && rainRunning){
+        send({ t:'coin', n: coinCaught, id: me.id, name: me.name, color: me.color, code: me.code });
+        coinCaught = 0;
+      }
+    }, 900);
+  }
 }
 function sizeRainCv(){
   const cv = $('#rainCv'); if (!cv) return;
@@ -435,16 +559,19 @@ function sizeRainCv(){
 window.addEventListener('resize', () => { if (sheet === 'rain') sizeRainCv(); });
 function startRain(){
   if (coinAnim) return;
-  coinFx = []; coinCaught = coins;
-  let spawn = 0;
+  coinFx = [];
   const cv = $('#rainCv'); if (!cv) return;
   const g = cv.getContext('2d');
-  const loop = (ts) => {
+  let spawn = 0;
+  // 用 setInterval 驱动绘制：部分 WebView 会挂起 requestAnimationFrame，定时器更可靠
+  coinAnim = setInterval(() => {
     const c2 = $('#rainCv');
-    if (!c2){ coinAnim = null; return; }
-    if (!rainRunning && coinFx.length === 0){ coinAnim = null; return; }
-    if (rainRunning && ts - spawn > 260){
+    if (!c2){ stopRain(); return; }
+    const ts = performance.now();
+    if (!rainRunning && coinFx.length === 0){ stopRain(); return; }
+    if (rainRunning && ts - spawn > 400){
       spawn = ts;
+      coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
       coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
     }
     g.clearRect(0, 0, c2.width, c2.height);
@@ -463,13 +590,11 @@ function startRain(){
       g.fillText('¥', c.x, c.y + 1);
       g.globalAlpha = 1;
     });
-    $('#hudCoins').textContent = '金币 ' + coinCaught;
+    $('#hudCoins').textContent = '金币 ' + coins;
     $('#hudTime').textContent = rainRunning ? Math.max(0, Math.ceil((rainEndAt - Date.now()) / 1000)) + 's' : '结束';
-    coinAnim = requestAnimationFrame(loop);
-  };
-  coinAnim = requestAnimationFrame(loop);
+  }, 33);
 }
-function stopRain(){ if (coinAnim){ cancelAnimationFrame(coinAnim); coinAnim = null; } }
+function stopRain(){ if (coinAnim){ clearInterval(coinAnim); coinAnim = null; } }
 function catchCoin(e){
   if (!rainRunning) return;
   const cv = $('#rainCv');
@@ -478,7 +603,7 @@ function catchCoin(e){
   let hit = false;
   for (const c of coinFx){
     if (c.alive && Math.hypot(c.x - x, c.y - y) <= c.r + 18){
-      c.alive = false; hit = true; coinCaught++; break;
+      c.alive = false; hit = true; coins++; break;
     }
   }
   if (hit && navigator.vibrate) navigator.vibrate(12);
@@ -504,16 +629,47 @@ function renderVote(){
     }).join('')
     + '<div style="color:var(--muted);font-size:12px;text-align:center;margin-top:8px">' + (vote.myIdx !== null ? '你已投票，结果实时更新中' : '点击选项即可投票') + '</div>';
   $$('#sheetBody .vote-opt').forEach(b => b.addEventListener('click', () => {
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'vote', idx: +b.dataset.i }));
+    if (vote.myIdx !== null || !voteOpen) return;
+    const idx = +b.dataset.i;
+    vote.myIdx = idx;
+    vote.counts[idx]++;
+    send({ t:'vote', idx, voter: me.id, name: me.name, color: me.color, code: me.code });
+    renderVote();
+    toast('投票成功');
   }));
 }
 
-/* ================= 启动 ================= */
-const saved = localStorage.getItem('hi.me');
-if (saved){
-  try { me = JSON.parse(saved); } catch(e){}
+/* ================= 赞赏（彩蛋） ================= */
+function renderTip(){
+  $('#sheetHint').textContent = '长按二维码识别';
+  const img = (u) => u
+    ? '<div style="text-align:center; margin-bottom:6px"><img src="' + u + '" style="width:210px; height:210px; object-fit:contain; background:#fff; border-radius:12px; -webkit-touch-callout:default" alt="二维码"></div>'
+    : '<div style="color:var(--muted); text-align:center; padding:14px 0; font-size:13px">作者还没放这个码</div>';
+  $('#sheetBody').innerHTML =
+    '<div style="text-align:center; font-size:14px; margin:6px 0 16px">觉得这套系统好玩的话，请作者喝杯奶茶</div>'
+    + '<div class="dm-item" style="text-align:center"><b>微信</b> · 长按图片识别二维码</div>'
+    + img(CONFIG.TIP_WECHAT)
+    + '<div class="dm-item" style="text-align:center; margin-top:14px"><b>支付宝</b> · 长按保存图片，再用支付宝扫一扫</div>'
+    + img(CONFIG.TIP_ALIPAY);
 }
-connect();
+
+/* ================= 保活 ================= */
+setInterval(() => { fetch(CONFIG.SUPABASE_URL + '/auth/v1/health').catch(() => {}); }, 4 * 60 * 1000);
+
+/* ================= 启动 ================= */
+connectSupabaseEarly();
+function connectSupabaseEarly(){
+  if (!sbReady()){
+    toast('网络组件加载失败，请检查网络后刷新页面', true);
+    return;
+  }
+  // 提前建连接让加入更快；身份在 join 后通过 presence 上报
+  try {
+    sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.ANON_KEY, {
+      realtime: { params: { eventsPerSecond: 30 } }
+    });
+  } catch(e){}
+}
 </script>
 </body>
 </html>
