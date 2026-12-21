@@ -188,6 +188,7 @@ input{font:inherit}
 <div id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>if (typeof supabase === 'undefined') document.write('<script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"><\/script>');</script>
 <script>
 /* ================= 配置 ================= */
 const CONFIG = {
@@ -224,27 +225,58 @@ const othersCoin = new Map();   // id -> {name,color,score}
 
 /* ================= Supabase 实时通道 ================= */
 let sb = null, ch = null;
-function initRealtime(){
-  sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.ANON_KEY, {
-    realtime: { params: { eventsPerSecond: 30 } }
-  });
+let retryDelay = 2000, retryTimer = null, netHinted = false;
+function sbReady(){ return typeof supabase !== 'undefined'; }
+function createChannel(){
   ch = sb.channel(CONFIG.CHANNEL, {
     config: { broadcast: { self: false }, presence: { key: me.id } }
   });
   ch.on('broadcast', { event: 'ev' }, ({ payload }) => { try { handle(payload); } catch(e){} })
     .on('presence', { event: 'sync' }, () => {})
     .subscribe(status => {
-      $('#connTag').textContent = status === 'SUBSCRIBED' ? '已连接' : '重连中';
-      $('#connTag').classList.toggle('ok', status === 'SUBSCRIBED');
-      if (status === 'SUBSCRIBED'){
+      const ok = status === 'SUBSCRIBED';
+      $('#connTag').textContent = ok ? '已连接' : '重连中';
+      $('#connTag').classList.toggle('ok', ok);
+      clearTimeout(retryTimer);
+      if (ok){
+        retryDelay = 2000; netHinted = false;
         ch.track({ id: me.id, name: me.name, color: me.color });
+        return;
+      }
+      // 断线自愈：supabase-js 内部重试几次就放弃，这里退避重订阅，绝不卡死在"连接中"
+      retryTimer = setTimeout(() => { try { sb.removeChannel(ch); } catch(e){} createChannel(); }, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 15000);
+      if (!netHinted){
+        netHinted = true;
+        toast('连接有点慢，正在自动重连；一直连不上就切换 WiFi / 手机流量', true);
       }
     });
+}
+function initRealtime(){
+  if (!sbReady()){
+    $('#connTag').textContent = '加载失败';
+    toast('页面组件加载失败，请检查网络后刷新重试', true);
+    return;
+  }
+  // 复用提前建好的客户端，避免重复开连接
+  if (!sb){
+    sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.ANON_KEY, {
+      realtime: { params: { eventsPerSecond: 30 } }
+    });
+  }
+  createChannel();
 }
 function send(o){ if (ch && ch.state === 'joined') ch.send({ type: 'broadcast', event: 'ev', payload: o }); }
 
 /* ================= 消息处理 ================= */
 function handle(m){
+  // 主持人改口令：已入场的手机跟随更新（这条消息绕过口令门禁，防止改口令后老手机被静默踢出局）
+  if (me && m.t === 'codeChange' && m.code){
+    me.code = m.code;
+    try { localStorage.setItem('hi.me', JSON.stringify(me)); } catch(e){}
+    toast('入场口令已更新，继续玩～');
+    return;
+  }
   // 口令门禁：口令不符一律忽略（口令输错的手机将看不到任何玩法消息，重进输对即可）
   if (!me || m.code !== me.code) return;
   switch(m.t){
@@ -362,8 +394,18 @@ function enterApp(){
   $('#mName').textContent = me.name;
   $('#mStatus').textContent = '已加入现场';
   renderCards();
+  pushGuard();       // 加入后开启返回键护栏
   initRealtime();
 }
+
+/* ================= 返回键护栏 =================
+ * 手机系统返回键不再退出网页：
+ * 在玩法面板时按返回 = 收起面板回到首页；在首页时按返回 = 留在首页 */
+function pushGuard(){ try { history.pushState({ hiGuard: Date.now() }, '', location.href); } catch(e){} }
+window.addEventListener('popstate', () => {
+  if (sheet) closeSheet();
+  pushGuard();       // 补回一层护栏，继续按返回也不会退出
+});
 
 /* ================= 卡片 ================= */
 function renderCards(){
@@ -617,6 +659,10 @@ setInterval(() => { fetch(CONFIG.SUPABASE_URL + '/auth/v1/health').catch(() => {
 /* ================= 启动 ================= */
 connectSupabaseEarly();
 function connectSupabaseEarly(){
+  if (!sbReady()){
+    toast('网络组件加载失败，请检查网络后刷新页面', true);
+    return;
+  }
   // 提前建连接让加入更快；身份在 join 后通过 presence 上报
   try {
     sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.ANON_KEY, {
