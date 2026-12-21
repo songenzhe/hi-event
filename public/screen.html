@@ -96,7 +96,6 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
 .lane .bar i{display:block; height:100%; width:0; border-radius:999px; transition:width .3s; background:linear-gradient(90deg,var(--blue),#8fb8ff)}
 .lane.top .bar i{background:linear-gradient(90deg,var(--gold2),var(--gold))}
 .lane .sc{width:4.5em; text-align:right; font-weight:800; font-variant-numeric:tabular-nums; color:var(--gold)}
-.lane .shk{width:2.6em; text-align:center; color:var(--muted); font-size:12px}
 #raceEmpty{color:var(--muted); text-align:center; margin:auto; font-size:18px}
 
 /* 领奖台弹层 */
@@ -180,7 +179,7 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
 <header id="topbar">
   <div id="brand">嗨现场</div>
   <div id="modePills">
-    <span class="pill" data-m="welcome">欢迎墙</span>
+    <span class="pill on" data-m="welcome">欢迎墙</span>
     <span class="pill" data-m="danmaku">弹幕</span>
     <span class="pill" data-m="race">竞速</span>
     <span class="pill" data-m="rain">金币雨</span>
@@ -206,6 +205,7 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
         <div class="qr-step">第二步 输入<b>昵称</b>，一键加入现场</div>
         <div class="qr-step">第三步 弹幕、竞速、金币雨、投票 <b>全员开玩</b></div>
         <div id="joinCount">0 <small>位伙伴已入场</small></div>
+        <div id="codeLine" style="color:var(--gold); font-size:min(2vw,20px); margin-top:12px">今日入场口令：<b>8888</b></div>
         <div class="qr-hint" id="joinUrl"></div>
       </div>
     </div>
@@ -266,6 +266,10 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
     <button class="cbtn act" id="btnVote">发起投票</button>
   </div>
   <div class="grp">
+    <span class="grp-label">口令</span>
+    <input id="roomCodeInput" value="8888" maxlength="6" style="width:96px; background:rgba(255,255,255,.08); border:1px solid var(--line); color:var(--gold); border-radius:10px; padding:9px 10px; font-size:14px; text-align:center">
+  </div>
+  <div class="grp">
     <button class="cbtn danger" id="btnClear">清空弹幕</button>
   </div>
   <div id="ctrlHint">此操作栏仅投影操作员使用 · 可按 F11 隐藏系统任务栏</div>
@@ -275,7 +279,7 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
 <div id="voteModal"><div class="box">
   <h3>发起现场投票</h3>
   <label>投票标题</label>
-  <input id="vmTitle" placeholder="如：最佳节目评选" maxlength="20">
+  <input id="vmTitle" value="最佳节目评选" maxlength="20">
   <label>选项（用逗号分隔，2~6 个）</label>
   <input id="vmOpts" placeholder="如：节目一,节目二,节目三" maxlength="80">
   <div class="row-btn">
@@ -284,80 +288,149 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
   </div>
 </div></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>if (typeof supabase === 'undefined') document.write('<script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"><\/script>');</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>if (typeof QRCode === 'undefined') document.write('<script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"><\/script>');</script>
 <script>
+/* ================= 配置 ================= */
+const CONFIG = {
+  SUPABASE_URL: 'https://hfpcxjljixhcvzuootxz.supabase.co',
+  ANON_KEY: 'sb_publishable_uZAz9fheq1efhVvG432h7A_boFEL7Kk',
+  MOBILE_URL: 'https://songenzhe.github.io/hi-event/mobile.html?v=20261221a',
+  CHANNEL: 'hi-event-live'
+};
+
 /* ================= 基础 ================= */
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-let ws = null;
 let onlineN = 0;
 let raceEndAt = 0, raceRunning = false;
 let rainEndAt = 0, rainRunning = false;
 let voteState = { open:false, title:'', options:[], counts:[], winner:null };
 let mode = 'welcome';
+let roomCode = '8888';
 
-function connect(){
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
-  ws.onopen = () => { $('#connDot').classList.add('ok'); ws.send(JSON.stringify({ t:'hello', role:'screen' })); };
-  ws.onclose = () => { $('#connDot').classList.remove('ok'); setTimeout(connect, 1500); };
-  ws.onerror = () => { try { ws.close(); } catch(e){} };
-  ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; }; handle(m); };
+/* ================= Supabase 实时通道 ================= */
+let sb = null, ch = null;
+const players = new Map();        // presence: id -> {id,name,color}
+const raceScores = new Map();     // id -> {name,color,score}
+const coinScores = new Map();     // id -> {name,color,score}
+
+let retryDelay = 2000, retryTimer = null;
+function connectChannel(){
+  ch = sb.channel(CONFIG.CHANNEL, { config: { broadcast: { self: false } } });
+  ch.on('broadcast', { event: 'ev' }, ({ payload }) => { try { handle(payload); } catch(e){} })
+    .on('presence', { event: 'sync' }, () => {
+      const st = ch.presenceState();
+      players.clear();
+      Object.values(st).forEach(arr => { const p = arr[0]; if (p && p.id) players.set(p.id, p); });
+      onlineN = players.size;
+      setOnline();
+      renderAvatarSea([...players.values()]);
+    })
+    .subscribe(status => {
+      const ok = status === 'SUBSCRIBED';
+      $('#connDot').classList.toggle('ok', ok);
+      $('#connDot').title = ok ? '已连接' : '重连中(' + status + ')';
+      clearTimeout(retryTimer);
+      if (ok){ retryDelay = 2000; buildQR(); return; }
+      // 断线自愈：退避重订阅，大屏不能卡死在掉线状态
+      retryTimer = setTimeout(() => { try { sb.removeChannel(ch); } catch(e){} connectChannel(); }, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 15000);
+    });
 }
+function initRealtime(){
+  if (typeof supabase === 'undefined'){
+    $('#ctrlHint').textContent = '实时组件加载失败：请检查投影机网络后刷新页面';
+    return;
+  }
+  if (!sb){
+    sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.ANON_KEY, {
+      realtime: { params: { eventsPerSecond: 30 } }
+    });
+  }
+  connectChannel();
+}
+function send(o){ if (ch && ch.state === 'joined') ch.send({ type: 'broadcast', event: 'ev', payload: o }); }
 
 /* ================= 消息处理 ================= */
+let raceRenderDirty = false;
+let rainRenderDirty = false;
 function handle(m){
+  // 口令门禁：口令不符的消息一律丢弃（防止外人伪造玩法/刷弹幕）
+  if (m.code !== roomCode) return;
   switch(m.t){
-    case 'init':
-      onlineN = m.n || 0; setOnline();
-      if (m.race) { raceRunning = m.race.running; raceEndAt = m.race.endAt; }
-      if (m.rain) { rainRunning = m.rain.running; rainEndAt = m.rain.endAt; }
-      if (m.vote) voteState = { ...m.vote, winner:null };
-      if (Array.isArray(m.danmaku)) m.danmaku.forEach(d => pushDanmaku(d));
-      if (m.mode) applyMode(m.mode);
-      renderRace(rankListInit(m.players || []));
-      renderVote();
-      break;
-    case 'players':
-      onlineN = m.n; setOnline(); renderAvatarSea(m.list || []);
-      break;
-    case 'mode':
-      applyMode(m.mode);
-      break;
-    case 'dm':
-      if (mode === 'danmaku') pushDanmaku(m);
-      break;
-    case 'dmClear': $('#dmTracks').innerHTML = ''; break;
+    case 'mode': applyMode(m.mode); break;
+    case 'dm': if (mode === 'danmaku') pushDanmaku(m); break;
     case 'raceStart':
-      raceRunning = true; raceEndAt = m.endAt;
+      raceRunning = true; raceEndAt = Date.now() + m.dur * 1000;
+      raceScores.clear();
       $('#podium').classList.remove('on');
       renderRace([]);
       break;
-    case 'raceTick': renderRace(m.list); break;
+    case 'race': {
+      if (!raceRunning) break;
+      const e = raceScores.get(m.id) || { name: m.name || '玩家', color: m.color || '#999', score: 0 };
+      e.score += m.n;
+      raceScores.set(m.id, e);
+      if (!raceRenderDirty){ raceRenderDirty = true; setTimeout(() => { raceRenderDirty = false; renderRace(raceList()); }, 300); }
+      break;
+    }
     case 'raceEnd':
-      raceRunning = false; renderRace(m.list || []);
+      raceRunning = false;
+      renderRace(raceList());
       showPodium(m.podium || [], '手速竞速');
       break;
     case 'rainStart':
-      rainRunning = true; rainEndAt = m.endAt; startRainFx();
+      rainRunning = true; rainEndAt = Date.now() + m.dur * 1000;
+      coinScores.clear(); rainRenderDirty = false;
+      renderRainRank([]);
+      startRainFx();
       break;
     case 'rainEnd':
-      rainRunning = false; stopRainFx();
+      rainRunning = false;
+      renderRainRank(rainList());
       showPodium(m.podium || [], '抢币高手');
       break;
-    case 'rainTick': renderRainRank(m.list); break;
+    case 'coin': {
+      if (!rainRunning) break;
+      const e = coinScores.get(m.id) || { name: m.name || '玩家', color: m.color || '#999', score: 0 };
+      e.score += m.n;
+      coinScores.set(m.id, e);
+      // 排行榜实时刷新（节流合并，不逐条渲染）
+      if (!rainRenderDirty){
+        rainRenderDirty = true;
+        setTimeout(() => { rainRenderDirty = false; if (rainRunning) renderRainRank(rainList()); }, 400);
+      }
+      break;
+    }
     case 'voteOpen':
-      voteState = { open:true, title:m.title, options:m.options, counts:m.options.map(() => 0), winner:null };
+      voteState = { open:true, title:m.title, options:m.options, counts:m.options.map(() => 0), voters:new Map(), winner:null };
       renderVote(); break;
-    case 'voteTick':
-      voteState.counts = m.counts; renderVote(); break;
+    case 'vote': {
+      if (!voteState.open) break;
+      if (voteState.voters.has(m.voter)) break;
+      if (!(m.idx >= 0 && m.idx < voteState.counts.length)) break;
+      voteState.voters.set(m.voter, m.idx);
+      voteState.counts[m.idx]++;
+      renderVote(); break;
+    }
     case 'voteClose':
-      voteState.open = false; voteState.counts = m.counts; voteState.winner = m.winner;
+      voteState.open = false;
+      voteState.counts = m.counts || voteState.counts;
+      voteState.winner = m.winner;
       renderVote(); break;
   }
 }
-function rankListInit(players){ return players.map(p => ({ ...p, score: 0 })).sort((a,b) => b.score - a.score); }
+function raceList(){
+  return [...raceScores.values()].map(e => ({ name: e.name, color: e.color, score: e.score })).sort((a,b) => b.score - a.score);
+}
+function rainList(){
+  return [...coinScores.values()].map(e => ({ name: e.name, color: e.color, score: e.score })).sort((a,b) => b.score - a.score);
+}
 
 /* ================= 模式切换 ================= */
 function applyMode(m){
@@ -375,25 +448,20 @@ function applyMode(m){
 let qrBuilt = false;
 function buildQR(){
   if (qrBuilt) return; qrBuilt = true;
-  const host = location.hostname;
-  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]'){
-    $('#qrBox').innerHTML = '<div id="qrFail" style="line-height:1.8; padding:8px">用 localhost 打开时<br>手机扫不到二维码<br><br><b>请运行「启动现场.bat」</b><br>改用局域网地址打开本页</div>';
-    $('#joinUrl').textContent = '当前是本机地址，二维码已停用';
-    return;
-  }
-  const url = location.origin + '/mobile';
-  $('#joinUrl').textContent = '网址：' + url;
+  $('#joinUrl').textContent = '网址：' + CONFIG.MOBILE_URL;
   if (typeof QRCode === 'function'){
     $('#qrBox').innerHTML = '';
-    try { new QRCode($('#qrBox'), { text: url, width: 166, height: 166, colorDark: '#1b0f2e', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M }); return; } catch(e){}
+    try { new QRCode($('#qrBox'), { text: CONFIG.MOBILE_URL, width: 166, height: 166, colorDark: '#1b0f2e', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M }); return; } catch(e){}
   }
   $('#qrFail').textContent = '二维码加载失败，请输入下方网址进入';
 }
-function setOnline(){ $('#onlineNum').innerHTML = onlineN + '<small> 人在线</small>'; }
+function setOnline(){
+  $('#onlineNum').innerHTML = onlineN + '<small> 人在线</small>';
+  $('#joinCount').innerHTML = onlineN + ' <small>位伙伴已入场</small>';
+}
 function renderAvatarSea(list){
   const sea = $('#avatarSea'); sea.innerHTML = '';
-  const initials = list.slice(0, 26);
-  initials.forEach((p, i) => {
+  list.slice(0, 26).forEach((p, i) => {
     const d = document.createElement('div');
     d.className = 'sea-avatar';
     d.style.background = p.color;
@@ -462,11 +530,20 @@ function showPodium(podium, label){
   $('#podium').classList.add('on');
   setTimeout(() => $('#podium').classList.remove('on'), 8000);
 }
+function finalizeRace(){
+  if (!raceRunning) return;
+  raceRunning = false;
+  const podium = raceList().slice(0, 3);
+  send({ t: 'raceEnd', podium, code: roomCode });
+  renderRace(raceList());
+  showPodium(podium, '手速竞速');
+}
 setInterval(() => {
   if (!raceRunning){ $('#raceTimer').textContent = '--'; $('#raceTimer').classList.remove('hot'); return; }
   const left = Math.max(0, Math.ceil((raceEndAt - Date.now()) / 1000));
   $('#raceTimer').textContent = left + 's';
   $('#raceTimer').classList.toggle('hot', left <= 10);
+  if (left <= 0) finalizeRace();
 }, 200);
 
 /* ================= 金币雨（大屏特效） ================= */
@@ -480,12 +557,14 @@ function startRainFx(){
   if (rainAnim) return;
   coinsFx = [];
   rainSpawnAt = 0;
-  const loop = (ts) => {
-    if (!rainRunning && coinsFx.length === 0){ rainAnim = null; return; }
+  // setInterval 驱动，避免 rAF 被节流时金币雨失效
+  rainAnim = setInterval(() => {
+    if (!rainRunning && coinsFx.length === 0){ clearInterval(rainAnim); rainAnim = null; return; }
+    const ts = performance.now();
     rg.clearRect(0, 0, rc.width, rc.height);
-    if (rainRunning && ts - rainSpawnAt > 160){
+    if (rainRunning && ts - rainSpawnAt > 320){
       rainSpawnAt = ts;
-      for (let i = 0; i < 3; i++){
+      for (let i = 0; i < 2; i++){
         coinsFx.push({ x: Math.random() * rc.width, y: -30, r: 16 + Math.random() * 16, v: 2.2 + Math.random() * 3.4, sway: Math.random() * Math.PI * 2 });
       }
     }
@@ -501,14 +580,22 @@ function startRainFx(){
       rg.textAlign = 'center'; rg.textBaseline = 'middle';
       rg.fillText('¥', c.x, c.y + 1);
     });
-    rainAnim = requestAnimationFrame(loop);
-  };
-  rainAnim = requestAnimationFrame(loop);
+  }, 33);
 }
 function stopRainFx(){ rainRunning = false; }
+function finalizeRain(){
+  if (!rainRunning) return;
+  rainRunning = false;
+  const podium = rainList().slice(0, 3);
+  send({ t: 'rainEnd', podium, code: roomCode });
+  renderRainRank(rainList());
+  showPodium(podium, '抢币高手');
+}
 setInterval(() => {
   if (!rainRunning){ $('#rainTimer').textContent = '--'; return; }
-  $('#rainTimer').textContent = Math.max(0, Math.ceil((rainEndAt - Date.now()) / 1000)) + 's';
+  const left = Math.max(0, Math.ceil((rainEndAt - Date.now()) / 1000));
+  $('#rainTimer').textContent = left + 's';
+  if (left <= 0) finalizeRain();
 }, 200);
 function renderRainRank(list){
   const el = $('#rainRankList');
@@ -539,32 +626,80 @@ function renderVote(){
     + '</div>').join('');
   $('#voteClosed').classList.toggle('on', v.winner !== null && v.winner !== undefined && v.winner >= 0);
 }
+function finalizeVote(){
+  if (!voteState.open) return;
+  voteState.open = false;
+  let winner = -1, maxVote = -1;
+  voteState.counts.forEach((v, i) => { if (v > maxVote){ maxVote = v; winner = i; } });
+  voteState.winner = winner;
+  send({ t: 'voteClose', winner, counts: voteState.counts, code: roomCode });
+  renderVote();
+}
 
 /* ================= 操作台 ================= */
 $$('#ctrl [data-mode]').forEach(b => b.addEventListener('click', () => {
-  wsSend({ t:'mode', mode: b.dataset.mode });
+  send({ t: 'mode', mode: b.dataset.mode, code: roomCode });
+  applyMode(b.dataset.mode);
 }));
-$('#btnRace').addEventListener('click', () => wsSend({ t:'raceStart', dur: 45 }));
-$('#btnRain').addEventListener('click', () => wsSend({ t:'rainStart', dur: 25 }));
+$('#btnRace').addEventListener('click', () => {
+  raceRunning = true; raceEndAt = Date.now() + 45 * 1000;
+  raceScores.clear();
+  $('#podium').classList.remove('on');
+  renderRace([]);
+  send({ t: 'raceStart', dur: 45, code: roomCode });
+});
+$('#btnRain').addEventListener('click', () => {
+  rainRunning = true; rainEndAt = Date.now() + 25 * 1000;
+  coinScores.clear(); rainRenderDirty = false;
+  renderRainRank([]);
+  startRainFx();
+  send({ t: 'rainStart', dur: 25, code: roomCode });
+});
 $('#btnVote').addEventListener('click', () => $('#voteModal').classList.add('on'));
 $('#vmCancel').addEventListener('click', () => $('#voteModal').classList.remove('on'));
 $('#vmOk').addEventListener('click', () => {
   const title = $('#vmTitle').value.trim();
   const opts = $('#vmOpts').value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
   if (opts.length < 2){ $('#vmOpts').placeholder = '至少 2 个选项，用逗号分隔'; return; }
-  wsSend({ t:'voteOpen', title, options: opts });
+  voteState = { open:true, title, options:opts, counts:opts.map(() => 0), voters:new Map(), winner:null };
+  send({ t: 'voteOpen', title, options: opts, code: roomCode });
   $('#voteModal').classList.remove('on');
   $('#vmTitle').value = ''; $('#vmOpts').value = '';
 });
-$('#btnClear').addEventListener('click', () => wsSend({ t:'dmClear' }));
+$('#btnClear').addEventListener('click', () => { $('#dmTracks').innerHTML = ''; });
 $('#fsBtn').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen();
 });
-function wsSend(o){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 
-/* 保活心跳：免费云托管 15 分钟无人访问会休眠，大屏每 4 分钟自敲一次保活 */
-setInterval(() => { fetch(location.origin + '/mobile', { method: 'HEAD' }).catch(() => {}); }, 4 * 60 * 1000);
+/* 状态同步：状态变化立刻广播；活跃玩法期间每 10 秒心跳；空闲不广播（省消息额度） */
+function statePayload(){
+  return {
+    t: 'state', mode, code: roomCode,
+    raceRunning, raceLeft: raceRunning ? Math.max(0, Math.ceil((raceEndAt - Date.now()) / 1000)) : 0,
+    rainRunning, rainLeft: rainRunning ? Math.max(0, Math.ceil((rainEndAt - Date.now()) / 1000)) : 0,
+    voteOpen: voteState.open, voteTitle: voteState.title, voteOptions: voteState.options
+  };
+}
+let lastFlags = '', lastHeartbeat = 0;
+setInterval(() => {
+  const flags = [mode, raceRunning, rainRunning, voteState.open].join('|');
+  const now = Date.now();
+  const active = raceRunning || rainRunning || voteState.open;
+  if (flags !== lastFlags || (active && now - lastHeartbeat > 10000)){
+    lastFlags = flags;
+    lastHeartbeat = now;
+    send(statePayload());
+  }
+}, 1500);
+
+/* 入场口令：大屏操作栏可改，欢迎墙实时显示 */
+$('#roomCodeInput').addEventListener('input', () => {
+  roomCode = ($('#roomCodeInput').value.trim() || '8888').replace(/[<>&"']/g, '').slice(0, 6);
+  $('#codeLine').innerHTML = '今日入场口令：<b>' + esc(roomCode) + '</b>';
+  send({ t: 'codeChange', code: roomCode });   // 已入场的手机跟随换口令，不会被静默踢出局
+  send(statePayload());
+});
 
 /* ================= 背景星尘特效 ================= */
 const fx = $('#fx'), fg = fx.getContext('2d');
@@ -584,7 +719,10 @@ const stars = Array.from({ length: 70 }, () => ({ x: Math.random() * innerWidth,
   requestAnimationFrame(fxLoop);
 })();
 
-connect();
+/* ================= 启动 ================= */
+// 保活：Supabase 免费项目闲置 7 天会休眠，大屏开着就保持活跃
+setInterval(() => { fetch(CONFIG.SUPABASE_URL + '/auth/v1/health').catch(() => {}); }, 4 * 60 * 1000);
+initRealtime();
 </script>
 </body>
 </html>
