@@ -507,7 +507,7 @@ function renderRace(){
         raceScore += n;
         send({ t:'race', n, id: me.id, name: me.name, color: me.color, code: me.code });
       }
-    }, 900);
+    }, 1200);
   }
   renderRaceNums();
 }
@@ -557,7 +557,7 @@ function renderRainShell(){
         send({ t:'coin', n: coinCaught, id: me.id, name: me.name, color: me.color, code: me.code });
         coinCaught = 0;
       }
-    }, 900);
+    }, 1200);
   }
 }
 function sizeRainCv(){
