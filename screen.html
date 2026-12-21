@@ -301,7 +301,7 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
 const CONFIG = {
   SUPABASE_URL: 'https://hfpcxjljixhcvzuootxz.supabase.co',
   ANON_KEY: 'sb_publishable_uZAz9fheq1efhVvG432h7A_boFEL7Kk',
-  MOBILE_URL: 'https://songenzhe.github.io/hi-event/mobile.html?v=20261221b',
+  MOBILE_URL: 'https://songenzhe.github.io/hi-event/mobile.html?v=20261221c',
   CHANNEL: 'hi-event-live'
 };
 
@@ -569,7 +569,7 @@ function startRainFx(){
     if (rainRunning && ts - rainSpawnAt > 320){
       rainSpawnAt = ts;
       for (let i = 0; i < 2; i++){
-        coinsFx.push({ x: Math.random() * rc.width, y: -30, r: 16 + Math.random() * 16, v: 2.2 + Math.random() * 3.4, sway: Math.random() * Math.PI * 2 });
+        coinsFx.push({ x: Math.random() * rc.width, y: -30, r: 16 + Math.random() * 16, v: 3 + Math.random() * 3.6, sway: Math.random() * Math.PI * 2 });
       }
     }
     coinsFx.forEach(c => { c.y += c.v; c.sway += 0.03; c.x += Math.sin(c.sway) * 0.6; });
