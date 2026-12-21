@@ -603,7 +603,7 @@ function catchCoin(e){
   let hit = false;
   for (const c of coinFx){
     if (c.alive && Math.hypot(c.x - x, c.y - y) <= c.r + 18){
-      c.alive = false; hit = true; coins++; break;
+      c.alive = false; hit = true; coins++; coinCaught++; break;
     }
   }
   if (hit && navigator.vibrate) navigator.vibrate(12);
