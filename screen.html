@@ -289,13 +289,15 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
 </div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>if (typeof supabase === 'undefined') document.write('<script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"><\/script>');</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>if (typeof QRCode === 'undefined') document.write('<script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"><\/script>');</script>
 <script>
 /* ================= 配置 ================= */
 const CONFIG = {
   SUPABASE_URL: 'https://hfpcxjljixhcvzuootxz.supabase.co',
   ANON_KEY: 'sb_publishable_uZAz9fheq1efhVvG432h7A_boFEL7Kk',
-  MOBILE_URL: 'https://songenzhe.github.io/hi-event/mobile.html?v=20261218c',
+  MOBILE_URL: 'https://songenzhe.github.io/hi-event/mobile.html?v=20261221a',
   CHANNEL: 'hi-event-live'
 };
 
@@ -317,10 +319,8 @@ const players = new Map();        // presence: id -> {id,name,color}
 const raceScores = new Map();     // id -> {name,color,score}
 const coinScores = new Map();     // id -> {name,color,score}
 
-function initRealtime(){
-  sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.ANON_KEY, {
-    realtime: { params: { eventsPerSecond: 30 } }
-  });
+let retryDelay = 2000, retryTimer = null;
+function connectChannel(){
   ch = sb.channel(CONFIG.CHANNEL, { config: { broadcast: { self: false } } });
   ch.on('broadcast', { event: 'ev' }, ({ payload }) => { try { handle(payload); } catch(e){} })
     .on('presence', { event: 'sync' }, () => {
@@ -332,14 +332,33 @@ function initRealtime(){
       renderAvatarSea([...players.values()]);
     })
     .subscribe(status => {
-      $('#connDot').classList.toggle('ok', status === 'SUBSCRIBED');
-      if (status === 'SUBSCRIBED') buildQR();
+      const ok = status === 'SUBSCRIBED';
+      $('#connDot').classList.toggle('ok', ok);
+      $('#connDot').title = ok ? '已连接' : '重连中(' + status + ')';
+      clearTimeout(retryTimer);
+      if (ok){ retryDelay = 2000; buildQR(); return; }
+      // 断线自愈：退避重订阅，大屏不能卡死在掉线状态
+      retryTimer = setTimeout(() => { try { sb.removeChannel(ch); } catch(e){} connectChannel(); }, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 15000);
     });
+}
+function initRealtime(){
+  if (typeof supabase === 'undefined'){
+    $('#ctrlHint').textContent = '实时组件加载失败：请检查投影机网络后刷新页面';
+    return;
+  }
+  if (!sb){
+    sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.ANON_KEY, {
+      realtime: { params: { eventsPerSecond: 30 } }
+    });
+  }
+  connectChannel();
 }
 function send(o){ if (ch && ch.state === 'joined') ch.send({ type: 'broadcast', event: 'ev', payload: o }); }
 
 /* ================= 消息处理 ================= */
 let raceRenderDirty = false;
+let rainRenderDirty = false;
 function handle(m){
   // 口令门禁：口令不符的消息一律丢弃（防止外人伪造玩法/刷弹幕）
   if (m.code !== roomCode) return;
@@ -367,7 +386,8 @@ function handle(m){
       break;
     case 'rainStart':
       rainRunning = true; rainEndAt = Date.now() + m.dur * 1000;
-      coinScores.clear();
+      coinScores.clear(); rainRenderDirty = false;
+      renderRainRank([]);
       startRainFx();
       break;
     case 'rainEnd':
@@ -380,6 +400,11 @@ function handle(m){
       const e = coinScores.get(m.id) || { name: m.name || '玩家', color: m.color || '#999', score: 0 };
       e.score += m.n;
       coinScores.set(m.id, e);
+      // 排行榜实时刷新（节流合并，不逐条渲染）
+      if (!rainRenderDirty){
+        rainRenderDirty = true;
+        setTimeout(() => { rainRenderDirty = false; if (rainRunning) renderRainRank(rainList()); }, 400);
+      }
       break;
     }
     case 'voteOpen':
@@ -625,7 +650,8 @@ $('#btnRace').addEventListener('click', () => {
 });
 $('#btnRain').addEventListener('click', () => {
   rainRunning = true; rainEndAt = Date.now() + 25 * 1000;
-  coinScores.clear();
+  coinScores.clear(); rainRenderDirty = false;
+  renderRainRank([]);
   startRainFx();
   send({ t: 'rainStart', dur: 25, code: roomCode });
 });
@@ -671,6 +697,7 @@ setInterval(() => {
 $('#roomCodeInput').addEventListener('input', () => {
   roomCode = ($('#roomCodeInput').value.trim() || '8888').replace(/[<>&"']/g, '').slice(0, 6);
   $('#codeLine').innerHTML = '今日入场口令：<b>' + esc(roomCode) + '</b>';
+  send({ t: 'codeChange', code: roomCode });   // 已入场的手机跟随换口令，不会被静默踢出局
   send(statePayload());
 });
 
