@@ -99,11 +99,12 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
 #raceEmpty{color:var(--muted); text-align:center; margin:auto; font-size:18px}
 
 /* 领奖台弹层 */
-#podium{position:absolute; inset:0; display:none; align-items:center; justify-content:center; z-index:30;
+#podium{position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:30;
   background:rgba(10,4,20,.72); backdrop-filter:blur(6px)}
 #podium.on{display:flex}
 #podium .pd-box{text-align:center}
 #podium .pd-title{font-size:min(5vw,52px); font-weight:900; letter-spacing:6px; color:var(--gold); margin-bottom:30px}
+#podium .pd-note{font-size:min(2.2vw,22px); color:var(--text); margin-top:34px; letter-spacing:2px; font-weight:700}
 .pd-row{display:flex; gap:26px; justify-content:center; align-items:flex-end}
 .pd-card{background:rgba(255,255,255,.08); border:1px solid var(--line); border-radius:18px; padding:22px 30px; min-width:170px;
   animation:pdUp .5s ease both}
@@ -225,10 +226,6 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
       <div id="raceTip">手机上狂点按钮或开启摇一摇，头像跑得快者胜</div>
     </div>
     <div id="raceTrack"><div id="raceEmpty">等待开始：点击下方「开始竞速」按钮</div></div>
-    <div id="podium"><div class="pd-box">
-      <div class="pd-title">冠军诞生</div>
-      <div class="pd-row" id="podiumRow"></div>
-    </div></div>
   </section>
 
   <!-- 金币雨 -->
@@ -249,6 +246,13 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
   </section>
 </main>
 
+<!-- 领奖台弹层（全局，竞速/金币雨共用） -->
+<div id="podium"><div class="pd-box">
+  <div class="pd-title">冠军诞生</div>
+  <div class="pd-row" id="podiumRow"></div>
+  <div class="pd-note">请前三名将昵称与名次发送给主持人领取奖品</div>
+</div></div>
+
 <!-- 操作台 -->
 <footer id="ctrl">
   <div class="grp">
@@ -261,7 +265,7 @@ body{background:radial-gradient(120% 90% at 50% 0%, #2a1140 0%, var(--bg2) 62%);
   </div>
   <div class="grp">
     <span class="grp-label">玩法</span>
-    <button class="cbtn act" id="btnRace">开始竞速 45s</button>
+    <button class="cbtn act" id="btnRace">开始竞速 30s</button>
     <button class="cbtn act" id="btnRain">开始金币雨 25s</button>
     <button class="cbtn act" id="btnVote">发起投票</button>
   </div>
@@ -528,7 +532,7 @@ function showPodium(podium, label){
     + '</div>').join('');
   $('.pd-title').textContent = label + ' · 领奖台';
   $('#podium').classList.add('on');
-  setTimeout(() => $('#podium').classList.remove('on'), 8000);
+  setTimeout(() => $('#podium').classList.remove('on'), 12000);
 }
 function finalizeRace(){
   if (!raceRunning) return;
@@ -642,11 +646,11 @@ $$('#ctrl [data-mode]').forEach(b => b.addEventListener('click', () => {
   applyMode(b.dataset.mode);
 }));
 $('#btnRace').addEventListener('click', () => {
-  raceRunning = true; raceEndAt = Date.now() + 45 * 1000;
+  raceRunning = true; raceEndAt = Date.now() + 30 * 1000;
   raceScores.clear();
   $('#podium').classList.remove('on');
   renderRace([]);
-  send({ t: 'raceStart', dur: 45, code: roomCode });
+  send({ t: 'raceStart', dur: 30, code: roomCode });
 });
 $('#btnRain').addEventListener('click', () => {
   rainRunning = true; rainEndAt = Date.now() + 25 * 1000;
