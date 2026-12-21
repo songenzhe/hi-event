@@ -85,8 +85,9 @@ input{font:inherit}
 #shakeBtn.on{border-color:var(--green); color:var(--green)}
 #tapPad{margin-top:14px; height:220px; border-radius:20px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
   background:linear-gradient(160deg,#ff8fb0,var(--pink) 55%,#d63d75); color:#3d0a1e; font-weight:900;
-  box-shadow:0 10px 30px rgba(255,93,143,.3); transition:transform .08s}
-#tapPad:active{transform:scale(.96)}
+  box-shadow:0 10px 30px rgba(255,93,143,.3)}
+#tapPad.hit{animation:padHit .12s ease}
+@keyframes padHit{0%{transform:scale(1)}30%{transform:scale(.9)}100%{transform:scale(1)}}
 #tapPad .tp-big{font-size:34px; letter-spacing:6px}
 #tapPad .tp-small{font-size:13px; font-weight:600; opacity:.8}
 #raceMy{display:flex; gap:10px; margin-top:14px}
@@ -488,7 +489,15 @@ function renderRace(){
     + '</div>'
     + '<div style="color:var(--muted);font-size:12px;margin-top:12px;text-align:center">提示：摇一摇可选，点按钮一样能拿第一</div>';
   const pad = $('#tapPad');
-  pad.addEventListener('pointerdown', e => { e.preventDefault(); if (raceRunning) tapCount++; });
+  pad.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (raceRunning) tapCount++;
+    // 打击感：每次点击重播一次"按压-弹回"动画，快速连点不再表现为一直按死
+    pad.classList.remove('hit');
+    void pad.offsetWidth;
+    pad.classList.add('hit');
+    if (navigator.vibrate) navigator.vibrate(8);
+  });
   $('#shakeBtn').addEventListener('click', enableShake);
   if (!flushTimer){
     flushTimer = setInterval(() => {
@@ -569,10 +578,10 @@ function startRain(){
     if (!c2){ stopRain(); return; }
     const ts = performance.now();
     if (!rainRunning && coinFx.length === 0){ stopRain(); return; }
-    if (rainRunning && ts - spawn > 400){
+    if (rainRunning && ts - spawn > 320){
       spawn = ts;
-      coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
-      coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 2 + Math.random() * 2.6, sway: Math.random() * 6, alive: true, pop: 0 });
+      coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 3.2 + Math.random() * 3.6, sway: Math.random() * 6, alive: true, pop: 0 });
+      coinFx.push({ x: 20 + Math.random() * (c2.width - 40), y: -24, r: 20 + Math.random() * 10, v: 3.2 + Math.random() * 3.6, sway: Math.random() * 6, alive: true, pop: 0 });
     }
     g.clearRect(0, 0, c2.width, c2.height);
     coinFx.forEach(c => { if (c.alive){ c.y += c.v; c.sway += .05; c.x += Math.sin(c.sway) * .5; } else c.pop += .1; });
@@ -602,7 +611,7 @@ function catchCoin(e){
   const x = e.clientX - rect.left, y = e.clientY - rect.top;
   let hit = false;
   for (const c of coinFx){
-    if (c.alive && Math.hypot(c.x - x, c.y - y) <= c.r + 18){
+    if (c.alive && Math.hypot(c.x - x, c.y - y) <= c.r + 14){
       c.alive = false; hit = true; coins++; coinCaught++; break;
     }
   }
